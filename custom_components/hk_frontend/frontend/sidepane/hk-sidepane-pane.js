@@ -13,10 +13,10 @@
         dateLong = K.dateLong, dateShort = K.dateShort, deg = K.deg, domainIds = K.domainIds, DRAWN_W = K.DRAWN_W,
         energyToday = K.energyToday, esc = K.esc, evStart = K.evStart, FACE_COLORS = K.FACE_COLORS, fit = K.fit,
         hm = K.hm, houseNow = K.houseNow, HS = K.HS, icon = K.icon, inkGlyph = K.inkGlyph, KINDS = K.KINDS,
-        kinds = K.kinds, L = K.L, LOST = K.LOST, musicOf = K.musicOf, musicPanel = K.musicPanel, nameOf = K.nameOf,
+        kinds = K.kinds, L = K.L, LOST = K.LOST, musicOf = K.musicOf, musicLast = K.musicLast, musicPanel = K.musicPanel, nameOf = K.nameOf,
         notesOf = K.notesOf, nowTemp = K.nowTemp, num = K.num, openOf = K.openOf, paneOf = K.paneOf, pic = K.pic,
         setting = K.setting, shieldOf = K.shieldOf, states = K.states, statusOf = K.statusOf, timersOf = K.timersOf,
-        TODO = K.TODO, todoAdd = K.todoAdd, todoCheck = K.todoCheck, todoOf = K.todoOf, WX_LAST = K.WX_LAST,
+        TODO = K.TODO, todoAdd = K.todoAdd, todoCheck = K.todoCheck, todoOf = K.todoOf, tvSet = K.tvSet, WX_LAST = K.WX_LAST,
         wxGlyph = K.wxGlyph, wxIcon = K.wxIcon;
     // A STILL NOBODY CAN SEE IS NOT FETCHED (2026-11-13: the Side Pane's camera loaded every ten seconds through the
     // black and under the screensaver, all day, on every wall tablet). The page's pane rests while the screen is black
@@ -69,6 +69,10 @@
     // are, nor on a Pages-screen widget. A to-do list keeps its own name either
     // way (which list is content). HEAD_ON is the drawing pane's, set as it draws.
     var HEAD_ON = true;
+    // (a TV section's redraws while its set is still coming: SEC.tv)
+    var TV_TRIES = [0];
+    // (drawing a band: a section's own band forms, 2026-11-28)
+    var BAND = false;
     // whether a pane draws them: a Pages-screen widget never; the screensaver's pane by its own switch (saver_headings,
     // 2026-11-23, the owner: headings on the screensaver's pane but not the dashboard's), every other by `headings`
     /** @param {string|null} mode @param {any} sp */
@@ -285,7 +289,7 @@
         var under = s === 'more' && o.below !== 'auto' && o.face !== 'analog' ? underTime(o.below, c, ctx) : '';
         var sun = o.line === 'auto' && s === 'more' && set && !under ? '<span class="sun">' + sunText + '</span>' : '';
         var dl = dateText ? '<span class="dl">' + dateText + '</span>' : '';
-        var line = (dl || sun ? '<div class="sub2 ckd">' + dl + (sun && o.date === 'full' ? '<span class="ds">' + esc(dateShort(d)) + '</span>' : '') + sun + '</div>' : '') + second;
+        var line = (dl || sun ? '<div class="sub2 ckd">' + dl + ((sun || BAND) && o.date === 'full' ? '<span class="ds">' + esc(dateShort(d)) + '</span>' : '') + sun + '</div>' : '') + second;
         if (o.face === 'analog') {
           // THE ANALOG NUMBERS FACE, small, with the time and the date beside it
           return box('clock', s, '<div class="ckan">' + faceSvg(now) + '<div class="ckt"><b>' + t + '</b>' + (dateText ? '<span class="sub2">' + dateText + '</span>' : '') +
@@ -295,7 +299,8 @@
                                         : '<div class="big2 ck' + (s === 'less' ? ' less' : '') + '">' + t + '</div>';
         if (wxBy) {
           // (the date's line without the second line, which runs the whole width under both)
-          var dateLine = dl || sun ? '<div class="sub2 ckd">' + dl + (sun && o.date === 'full' ? '<span class="ds">' + esc(dateShort(d)) + '</span>' : '') + sun + '</div>' : '<div class="ckd"></div>';
+          var dateLine = dl || sun ? '<div class="sub2 ckd">' + dl + ((sun || BAND) && o.date === 'full' ? '<span class="ds">' + esc(dateShort(d)) + '</span>' : '') + sun + '</div>' :
+            '<div class="ckd"></div>';
           return box('clock', s, '<div class="ckrow ckw-' + wxBy.look + '">' + main + wxBy.wt + dateLine + wxBy.sky + second + under + '</div>', (cls + ' ckby').trim());
         }
         return box('clock', s, main + line + under, cls.trim());
@@ -310,8 +315,9 @@
         var daily = ctx.forecast(id, 'daily'), hourly = s === 'more' || s === 'full' ? ctx.forecast(id, 'hourly') : [];
         var d0 = daily[0] || {}, hl = d0.temperature != null ? 'H:' + deg(d0.temperature) + ' L:' + deg(d0.templow) : '';
         var now = deg(nowTemp(c, st));
-        if (s === 'tiny') return tiny('weather', esc(now + ' ' + cond), esc(hl));
-        var top = '<div class="wnow">' + wxGlyph(st.state, 44) + '<b>' + esc(now) + '</b><div class="sub2">' + esc(cond) + (hl ? '<br>' + esc(hl) : '') + '</div></div>';
+        // (a band's Tiny: the temperature its figure, the sky under it)
+        if (s === 'tiny') return BAND ? tiny('weather', esc(now), esc(cond)) : tiny('weather', esc(now + ' ' + cond), esc(hl));
+        var top = '<div class="wnow">' + wxGlyph(st.state, 44) + '<b>' + esc(now) + '</b><div class="sub2">' + esc(cond) + (hl ? '<span class="hl">' + esc(hl) + '</span>' : '') + '</div></div>';
         var hrs = hourly.slice(0, 5).map(function (h, i) {
           // (Now is the temperature now, as beside the time: nowTemp; the later hours the forecast's)
           return '<div>' + esc(i ? hm(new Date(h.datetime)).replace(':00', '') : 'Now') + wxGlyph(h.condition, 18) + '<b>' + esc(deg(i ? h.temperature : nowTemp(c, st))) + '</b></div>';
@@ -361,8 +367,10 @@
         }).join('') + '</div>', 'shrink');
       },
       now_playing: function (s, sec, c, ctx) {
-        var m = musicOf(c);
-        if (!m) return none('now_playing', s, 'Not Playing');
+        // (nothing playing: the last song, paused, its Play resuming it; with none, an empty state drawn as one, not a bare line)
+        var m = musicOf(c) || musicLast(c);
+        if (!m) return s === 'tiny' ? tiny('now_playing', 'Nothing Playing', '') : box('now_playing', s, head('now_playing') +
+          '<div class="npnone">' + icon('mdi:music') + '<b>Nothing Playing</b><span>Play music to see it here.</span></div>', 'grow');
         var pp = '<button type="button" class="pp" data-act="pp" aria-label="' + (m.playing ? 'Pause' : 'Play') + '">' +
                  icon(m.playing ? 'mdi:pause' : 'mdi:play') + '</button>';
         if (s === 'tiny') return tiny('now_playing', esc(m.title || 'Playing'), pp);
@@ -379,13 +387,14 @@
         // THE CONTROLS STRIP (2026-11-09, the owner: "more space in general above and below the play button"; hk-np-strip.js):
         // the progress, the keys and the volume are the one strip every player draws with -- its own progress line (the
         // compositor's, to the song's end) and its own slider in the strip's slots, the strip's keys
-        if (s === 'less' || s === 'more') {
-          var prog = s === 'more' ? '<div class="npp" role="progressbar" aria-label="Song" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + Math.round(m.at * 100) +
+        // (IN A BAND, Full is More's player a share wider -- the screensaver's music pane needs the height a band hasn't got)
+        if (s === 'less' || s === 'more' || (BAND && s === 'full')) {
+          var prog = s !== 'less' ? '<div class="npp" role="progressbar" aria-label="Song" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + Math.round(m.at * 100) +
             '"><i style="transform:scaleX(' + m.at.toFixed(4) + ')' +
             (m.playing && m.left > 0 ? ';animation:npp ' + Math.round(m.left) + 's linear forwards' : '') + '"></i></div>' : '';
           var vol = m.vol === null ? '' : '<input type="range" min="0" max="100" step="1" data-act="vol" aria-label="Volume" value="' +
               Math.round(m.vol * 100) + '" style="--f:' + Math.round(m.vol * 100) + '%">';
-          return box('now_playing', s, (s === 'more' ? head('now_playing') : '') + '<div class="r2 np' + (s === 'more' ? ' np2' : '') + '">' +
+          return box('now_playing', s, (s !== 'less' ? head('now_playing') : '') + '<div class="r2 np' + (s !== 'less' ? ' np2' : '') + '">' +
             (m.pic ? pic(m.pic, { cls: 'art', ph: 'note' }) : '<span class="art">' + icon('mdi:music') + '</span>') +
             // (THE SPEAKER LINE over the song, its first room -- the owner's mockup 12h, 2026-11-09: a tap the Speakers
             // key's, which it replaced; Browse and Up Next at the keys' ends)
@@ -486,7 +495,9 @@
             '<hk-countdown ' + clock + ' total="' + total + '">' + esc(left(paused ? { remaining: a.remaining || r.remaining } : r)) + '</hk-countdown>' +
             '<span class="tn">' + nm + '</span>' +
             (id ? '<button type="button" class="tst" data-act="tx" data-timer="' + esc(id) + '" aria-label="Stop ' + nm + '">' + icon('mdi:stop') + '</button>' : '') + '</div>';
-        }).join('')) + (s === 'full' ? keys : ''), 'shrink');
+        // (in a band's column the quick keys took the room and the running timers' list was squeezed to nothing, 2026-11-29: there
+        // the timers alone; the keys come back when none is running)
+        }).join('')) + (s === 'full' && !BAND ? keys : ''), 'shrink');
       },
       energy: function (s, sec, c) {
         var pid = setting('features.power', null), p = pid && states(c)[pid];
@@ -496,7 +507,7 @@
         var bat = Object.keys(states(c)).filter(function (k) { return /^sensor\..*(house|home|powerwall).*battery/.test(k) && attr(states(c)[k], 'device_class') === 'battery'; })[0];
         if (use == null && !solarId) return none('energy', s, 'No power reading');
         var sol = solarId ? kw(watts(states(c)[solarId])) : '';
-        if (s === 'tiny') return tiny('energy', 'Using ' + esc(kw(use)), sol ? 'Solar ' + esc(sol) : '');
+        if (s === 'tiny') return BAND ? tiny('energy', esc(kw(use)), 'Using' + (sol ? ' · Solar ' + esc(sol) : '')) : tiny('energy', 'Using ' + esc(kw(use)), sol ? 'Solar ' + esc(sol) : '');
         var stats = '<div class="stats"><div><b>' + esc(kw(use)) + '</b>Using</div>' + (sol ? '<div><b>' + esc(sol) + '</b>Solar</div>' : '') +
           (bat ? '<div><b>' + esc(Math.round(num(states(c)[bat].state) || 0) + ' %') + '</b>Battery</div>' : '') + '</div>';
         var today = s === 'less' ? '' : energyToday(c);
@@ -518,7 +529,10 @@
         };
         if (!ids.length) return none('climate', s, 'No thermostats');
         if (s === 'tiny') { var r0 = row(ids[0]), a0 = attr(st[ids[0]], 'hvac_action');
-          return tiny('climate', esc(r0[0] + ' ' + deg(attr(st[ids[0]], 'current_temperature'))), esc(a0 ? String(a0).replace(/^\w/, function (x) { return x.toUpperCase(); }) : '')); }
+          var act0 = a0 ? String(a0).replace(/^\w/, function (x) { return x.toUpperCase(); }) : '';
+          // (a band's Tiny: the temperature its figure, where and what it does under it)
+          if (BAND) return tiny('climate', esc(deg(attr(st[ids[0]], 'current_temperature'))), esc(r0[0] + (act0 ? ' · ' + act0 : '')));
+          return tiny('climate', esc(r0[0] + ' ' + deg(attr(st[ids[0]], 'current_temperature'))), esc(act0)); }
         var list = ids.slice(0, { less: 2, more: 4, full: 8 }[s]).map(row);
         if (s === 'full') {
           var w = setting('weather.entity', null) || domainIds(c, 'weather')[0], t = nowTemp(c, st[w]);
@@ -571,6 +585,42 @@
         if (!n.length) return none('notifications', s, 'No notifications');
         if (s === 'tiny') return tiny('notifications', esc(n[0].text), esc(ago(n[0].at)));
         return box('notifications', s, head('notifications') + lst(rows(n.slice(0, { less: 1, more: 3, full: 5 }[s]).map(function (x) { return [x.text, ago(x.at)]; }))), 'shrink');
+      },
+      // A TV (2026-11-28, the owner: "It would be good to add TV as an option for the side pane too"): a room's TV and its
+      // player as one (hk-tv.js, as the TV block reads them) -- the set the section names, else the wall tablet's room's.
+      // Tiny: what's on and the room. Less: what's on as a picture (the open app's icon, else the TV's glyph), the room over
+      // it, and its main key -- play / pause on the player, else power. More: the remote's keys under it (Back, Home, the
+      // volume) and four apps; Full, eight. A tap on it opens the TV sheet, the whole remote.
+      tv: function (s, sec, c, ctx) {
+        var T = window.hkTv, set = tvSet(c, sec);
+        // (none yet on a narrowed page: its media players were just asked for -- drawn again as they come, a few times)
+        if (T && !set && ctx && (TV_TRIES[0] = TV_TRIES[0] + 1) <= 4) setTimeout(ctx.redraw, 2500);
+        if (!T || !set) return none('tv', s, 'No TV');
+        var lk = T.look(c, set), room = set.room || set.name || 'TV';
+        var what = lk.unavailable ? 'Unavailable' : lk.title || (lk.on ? 'On' : 'Off');
+        var main = lk.onPlayer ? '<button type="button" class="pp" data-act="tv" data-tv="pp" aria-label="' + (lk.playing ? 'Pause' : 'Play') + '">' +
+                     icon(lk.playing ? 'mdi:pause' : 'mdi:play') + '</button>'
+                   : '<button type="button" class="pp tvpw' + (lk.on ? ' on' : '') + '" data-act="tv" data-tv="power" aria-label="' + (lk.on ? 'Turn Off ' : 'Turn On ') + esc(room) + '">' +
+                     icon('mdi:power') + '</button>';
+        if (s === 'tiny') return tiny('tv', esc(what), esc(room));
+        var apps = T.apps ? T.apps(c, set, null, s === 'full' ? 8 : 4) : [], now = apps.filter(function (a) { return a.now; })[0];
+        var hero = lk.onPlayer && lk.art ? '<span class="tvh art" style="background-image:url(&quot;' + esc(lk.art) + '&quot;)"></span>'
+          : lk.onPlayer && now && now.icon ? '<span class="tvh ico"><img alt="" src="' + esc(now.icon) + '"></span>'
+          : '<span class="tvh' + (lk.on ? ' lit' : '') + '">' + icon(lk.tvOn && !lk.onPlayer ? 'mdi:video-input-hdmi' : 'mdi:television') + '</span>';
+        var top = '<div class="r2 tvr">' + hero + '<span class="tx"><i>' + esc(room) + '</i><b>' + esc(what) + '</b>' +
+          (lk.sub ? '<i>' + esc(lk.sub) + '</i>' : '') + '</span>' + main + '</div>';
+        if (s === 'less') return box('tv', s, head('tv') + top);
+        var key = function (k, ic, label) { return '<button type="button" data-act="tv" data-tv="' + k + '" aria-label="' + label + '">' + icon(ic) + '</button>'; };
+        var vol = lk.volume || {}, keys = '<div class="tvk">' + key('back', 'mdi:chevron-left', 'Back') + key('home', 'mdi:television-classic', 'Home') +
+          (lk.onPlayer ? key('power', 'mdi:power', 'Turn Off ' + esc(room)) : '') +
+          (vol.mode ? key('vol-', 'mdi:volume-minus', 'Volume Down') + key('vol+', 'mdi:volume-plus', 'Volume Up') : '') +
+          key('remote', 'mdi:remote-tv', 'Remote') + '</div>';
+        var tiles = set.player && apps.length ? '<div class="tva">' + apps.map(function (a) {
+          var inner = a.icon ? '<img alt="" src="' + esc(a.icon) + '" draggable="false">' : a.glyph ? icon(esc(a.glyph)) : '<span>' + esc(a.name) + '</span>';
+          return '<button type="button" class="' + (a.icon ? '' : a.glyph ? 'gl' : 'nm') + (a.now ? ' now' : '') + '" data-act="tv" data-tv="app" data-app="' + esc(a.name) +
+            '" aria-label="' + esc(a.name) + '">' + inner + '</button>';
+        }).join('') + '</div>' : '';
+        return box('tv', s, head('tv') + top + (lk.on || set.player ? keys : '') + tiles);
       },
       // A STATUS (2026-11-06), as the owner's status chip says it: Tiny, its glyph, name and label on one line; Less, the
       // glyph large beside the name over the label (the chip's two lines); More (and Full: there is no more to it), the
@@ -661,6 +711,7 @@
         case 'people': return domainIds(c, 'person')[0] || null;
         case 'todo': return s.entity || domainIds(c, 'todo')[0] || null;
         case 'status': return s.entity || null;
+        case 'tv': { var set = tvSet(c, s); return set ? set.tv || set.player : null; }
         default: return null;
       }
     }
@@ -681,7 +732,7 @@
         this._root.addEventListener('click', function (e) { self._click(e); });
         // THE VOLUME: set where it is let go (the music's own player)
         this._root.addEventListener('change', function (e) {
-          var t = e.target, c = clientNow(), m = c && musicOf(c);
+          var t = e.target, c = clientNow(), m = c && (musicOf(c) || musicLast(c));
           if (!t || t.getAttribute('data-act') !== 'vol' || !m || !c.actions) return;
           var level = Math.max(0, Math.min(1, Number(t.value) / 100));
           c.actions.callService('media_player', 'volume_set', { volume_level: level }, { entity_id: m.members.length > 1 ? m.members : m.key })
@@ -726,6 +777,8 @@
         // it puts them back and fits nothing again, 2026-11-14: three layouts of its sections on each landing)
         if (!on) { if (was) this._slide(false); else this._park(); return false; }
         this.setAttribute('side', o.place.kind === 'band' ? 'band' : o.side === 'left' ? 'left' : 'right');
+        // (a band at the top of the screen: its rule and its shadow toward the page under it, 2026-11-28)
+        this.toggleAttribute('top', o.place.kind === 'band' && o.place.at === 'top');
         this._draw();
         if (!was) this._slide(true);
         this._shown = true;
@@ -746,7 +799,7 @@
           (window.hkSettings && window.hkSettings.skyLook && window.hkSettings.skyLook().animations === false) ||
           (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
         if (still) { if (!coming) this._park(); return; }
-        var away = side === 'band' ? 'translateY(100%)' : side === 'left' ? 'translateX(-100%)' : 'translateX(100%)';
+        var away = side === 'band' ? (this.hasAttribute('top') ? 'translateY(-100%)' : 'translateY(100%)') : side === 'left' ? 'translateX(-100%)' : 'translateX(100%)';
         var EASE = (C() && C().EASE) || { standard: 'ease-out', exit: 'ease-in' };
         if (coming) {
           this._slideAnim = this.animate([{ transform: away }, { transform: 'none' }], { duration: 360, easing: EASE.standard });
@@ -783,6 +836,9 @@
         this._pin.style.height = (H / z).toFixed(1) + 'px';
         this._pin.style.transform = 'scale(' + z.toFixed(4) + ')';
         this._pin.style.setProperty('--hk-pin-z', z.toFixed(4));   // (the music's targets 44 px on the screen: hk-np-strip.js)
+        // (a band's sections' own height inside their 16 px -- the band's 20 px margins off its height: Now Playing's cover as
+        // tall as that, beside a wide share, CSS)
+        if (band) this._pin.style.setProperty('--hk-band-in', Math.max(60, Math.round(H / z - 72)) + 'px'); else this._pin.style.removeProperty('--hk-band-in');
         // AT THE TOP, AND AT THE FOOT (a section's Place, 2026-10-30): the top
         // ones in order, a space, then the bottom ones -- each drawn with its
         // index in the pane's list (data-i), what a tap on it reads
@@ -792,6 +848,7 @@
         this._list = list;
         var sp = paneOf();
         HEAD_ON = headsOn(this.getAttribute('mode'), sp);
+        BAND = band;
         var ctx = this._ctx(c);
         var door = o.doorbell ? this._door(o.doorbell, c) : '';
         var render = function (sizes, n) {
@@ -955,11 +1012,21 @@
       // When Tapped: Automatic (its page where this screen has one, else its
       // sheet), Its Page, Its Sheet or Nothing. Its buttons, the to-do list's
       // circles and the music pane keep their own.
+      // IN THE SCREENSAVER, A TAP THAT OPENS SOMETHING WAKES IT FIRST (2026-11-28, the owner: "The items in the side pane for
+      // the screensaver, aren't clickable ... When I tap a camera ... nothing happens"): its page or its sheet opened under
+      // the screensaver, where nobody saw it. The screensaver goes as a tap on it would (hkSaver.wake), then the page or the
+      // sheet opens over the screen it leaves. The music's own keys and its panel leave it up, as its slide's do.
+      _wake() {
+        var S = window.hkSaver;
+        if (this.getAttribute('mode') !== 'saver' || !S || !S.running || !S.running() || !S.wake) return;
+        try { S.wake(); } catch (e) { /* stays */ }
+      }
       _tap(e, c) {
         var t = e.target;
         if (!t.closest || t.closest('button,input,form,a,.slot,hk-music-pane-card')) return;
         var sec = t.closest('[data-i]'), s = sec && this._list ? this._list[+sec.getAttribute('data-i')] : null;
         if (!s || s.tap === 'none') return;
+        var self = this, wake = function () { self._wake(); };
         // NOW PLAYING'S OWN TWO (2026-10-31, item 44): the Speakers / Volume / Queue / Browse panel opens in place over
         // the pane, or the section flips over to it, as the screensaver's player turns (musicPanel) -- and Automatic is
         // the panel (2026-11-01, the owner: a tap on the cover or the song opened the detail sheet; the panel keeps
@@ -974,16 +1041,16 @@
         var D = window.hkDetail, ev = t.closest('[data-ev]'), one = t.closest('[data-ent]');
         if (ev && CAL.shown && CAL.shown[+ev.getAttribute('data-ev')]) {
           var K = window.hkCalendar, x = CAL.shown[+ev.getAttribute('data-ev')];
-          if (K && K.show) { try { K.show(c, x); return; } catch (err) { /* below */ } }
+          if (K && K.show) { try { wake(); K.show(c, x); return; } catch (err) { /* below */ } }
         }
-        if (one && D && D.open && s.tap !== 'page') { D.open(one.getAttribute('data-ent')); return; }
+        if (one && D && D.open && s.tap !== 'page') { wake(); D.open(one.getAttribute('data-ent')); return; }
         // (the Clock has no page of its own; showing the weather -- beside the time or under it -- its page is Weather:
         // 2026-10-31, the owner set When Tapped to its page and nothing happened)
         var page = s.kind === 'clock' ? (s.beside === 'weather' || s.line === 'weather' ? 'weather' : null) : TAP_PAGE[s.kind];
         var ent = tapEntity(s, c), path = page && pagePath(page);
-        if ((s.tap === 'page' || !s.tap || s.tap === 'auto') && path) { go(path); return; }
-        if (ent && D && D.open && s.tap !== 'page') { D.open(ent); return; }
-        if (path) go(path);
+        if ((s.tap === 'page' || !s.tap || s.tap === 'auto') && path) { wake(); go(path); return; }
+        if (ent && D && D.open && s.tap !== 'page') { wake(); D.open(ent); return; }
+        if (path) { wake(); go(path); }
       }
       // HOW SHORT A .shrink MAY GO: its heading, what is under its rows (the
       // timers' keys, the to-do list's Add) and its first row, as laid out
@@ -1003,8 +1070,31 @@
       }
       // ...and a list cut short fades out at its foot, so it reads as more below
       _cuts() {
+        var band = this.getAttribute('side') === 'band';
+        // (Weather at Full in a band: its days beside it only where there is room for both, 520 px)
+        Array.prototype.forEach.call(this._secs.querySelectorAll('.sec[data-k="weather"][data-size="full"]'), function (w) {
+          w.classList.toggle('two', band && w.offsetWidth >= 520);
+        });
         Array.prototype.forEach.call(this._secs.querySelectorAll('.shrink>.lst'), function (l) {
-          l.classList.toggle('cut', l.scrollHeight > l.clientHeight + 2);
+          if (!band) { l.classList.toggle('cut', l.scrollHeight > l.clientHeight + 2); return; }
+          // IN A BAND, WHOLE ROWS (2026-11-28): a row that would be cut is left out, a day's heading with nothing under it
+          // too, and the heading says how many more there are
+          // (Full's columns too: one past the right edge is left out as one past the foot)
+          var kids = Array.prototype.slice.call(l.children), lr = l.getBoundingClientRect(), gone = 0, shown = [], hd = /\b(evd|gh)\b/;
+          kids.forEach(function (k) { k.style.visibility = ''; k.classList.remove('lastv'); });
+          kids.forEach(function (k) {
+            var r = k.getBoundingClientRect();
+            if (r.bottom > lr.bottom + 0.5 || r.right > lr.right + 0.5) { k.style.visibility = 'hidden'; if (!hd.test(k.className)) gone++; } else shown.push(k);
+          });
+          // (a heading with nothing under it in its column goes; a column's last row has no rule under it)
+          shown.forEach(function (k, i) {
+            var nx = shown[i + 1], ends = !nx || nx.getBoundingClientRect().top < k.getBoundingClientRect().top;
+            if (ends && hd.test(k.className)) k.style.visibility = 'hidden';
+            else if (ends) k.classList.add('lastv');
+          });
+          var h = l.parentNode && l.parentNode.querySelector('.h2'), was = h && h.querySelector('.bmore');
+          if (was) was.remove();
+          if (h && gone) h.insertAdjacentHTML('beforeend', '<span class="bmore">' + gone + ' more</span>');
         });
       }
       _tallest() {
@@ -1016,7 +1106,12 @@
       _dataSig(c) {
         var st = states(c), o = this._o, ids = [];
         (o.list || []).forEach(function (s) { ids.push(s.entity || ''); if (s.show && s.show.entity) ids.push(s.show.entity); });
-        var m = musicOf(c);
+        var m = musicOf(c), T = window.hkTv;
+        // (a TV section's set: its TV and player as they change)
+        (o.list || []).forEach(function (s) {
+          var set = s.kind === 'tv' && T && T.ids ? tvSet(c, s) : null;
+          if (set) T.ids(set).forEach(function (id) { ids.push(id); });
+        });
         return JSON.stringify([Math.floor(Date.now() / 30000), m && [m.key, m.playing, m.title, m.artist, m.pic, attr(st[m.key], 'media_content_id')],
           timersOf(c).map(function (r) { var x = st[r.entity_id]; return [r.entity_id, x && x.state, r.finishes_at || r.remaining]; }),
           ids.map(function (id) { return id && st[id] ? st[id].last_updated : ''; }), CAL.at, notesOf().length,
@@ -1172,10 +1267,11 @@
         if (!c || !c.actions) return;
         var act = b.getAttribute('data-act');
         if (act === 'pp') {
-          var m = musicOf(c);
-          if (m) c.actions.callService('media_player', 'media_play_pause', {}, { entity_id: m.key }).catch(function () { /* refused: said by the host */ });
+          // (the last song, nothing playing: Play resumes it on its player)
+          var m = musicOf(c) || musicLast(c);
+          if (m) c.actions.callService('media_player', m.last ? 'media_play' : 'media_play_pause', {}, { entity_id: m.key }).catch(function () { /* refused: said by the host */ });
         } else if (act === 'prev' || act === 'next') {
-          var mn = musicOf(c);
+          var mn = musicOf(c) || musicLast(c);
           if (mn) c.actions.callService('media_player', act === 'prev' ? 'media_previous_track' : 'media_next_track', {}, { entity_id: mn.key }).catch(function () { /* refused: said by the host */ });
         } else if (act === 'spk' || act === 'brw' || act === 'queue') {
           musicPanel(this, act === 'spk' ? 'speakers' : act === 'queue' ? 'queue' : 'browse', b.closest('[data-k="now_playing"]'), 'drawer');
@@ -1192,6 +1288,24 @@
           var tid = b.getAttribute('data-timer');
           if (tid) c.actions.callService('timer', act === 'tx' ? 'cancel' : b.getAttribute('data-paused') === '1' ? 'start' : 'pause', {}, { entity_id: tid })
             .catch(function () { /* refused: said by the host */ });
+        } else if (act === 'tv') {
+          // A TV'S KEYS (hk-tv.js hands back the calls; one after another, a turn-on given time to wake the set); Remote, its sheet
+          var T = window.hkTv, sec = this._list && b.closest('[data-i]') ? this._list[+b.closest('[data-i]').getAttribute('data-i')] : null;
+          var set = T && tvSet(c, sec), k = b.getAttribute('data-tv'), lk = set ? T.look(c, set) : null, calls = [];
+          if (!set) return;
+          if (k === 'remote') { var D = window.hkDetail; if (D && D.open) { this._wake(); D.open(set.tv || set.player); } e.stopPropagation(); return; }
+          if (k === 'pp') calls = T.playPause(c, set);
+          else if (k === 'power') calls = T.power(c, set);
+          else if (k === 'app') calls = T.open(c, set, b.getAttribute('data-app'));
+          else if (k === 'vol+' || k === 'vol-') calls = T.volume(c, set, k === 'vol+' ? 'up' : 'down');
+          else if (lk && lk.arrows) calls = T.press(c, set, lk.arrows, k);
+          var i = 0, next = function () {
+            if (i >= calls.length) return;
+            var x = calls[i++];
+            Promise.resolve(c.actions.callService(x[0], x[1], x[2])).catch(function () { /* the next still goes */ })
+              .then(function () { setTimeout(next, x[1] === 'turn_on' ? 2500 : 120); });
+          };
+          next();
         } else if (act === 'timer') {
           // A QUICK TIMER, as the Timers page starts one (the quick_timers package's script)
           var mins = Number(b.getAttribute('data-min')), p2 = function (n) { return (n < 10 ? '0' : '') + n; };

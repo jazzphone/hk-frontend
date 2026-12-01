@@ -257,6 +257,14 @@
     if (ST.realMedia) ST.win = { w: w, h: h };
     return { w: w, h: h };
   }
+  // HELD UPRIGHT (2026-11-29, the owner, of the 1080 x 1920 wall tablet: "the controls for a lot of our pages are at the
+  // top of the screen"): a window taller than it is wide by more than 1.15, and wider than a phone -- the Calendar's and
+  // the Music page's test. Read at the top, touch at the bottom: such a screen puts what a page's controls are (its Back,
+  // its range, its search, its keypad) in reach, over the tab bar. Phones and sideways screens keep their pages.
+  function upright() {
+    var s = winSize();
+    return s.w > BP.phone && s.h > 1.15 * s.w;
+  }
   function safeArea() {
     var st = document.documentElement && document.documentElement.style, k = (document.styleSheets || []).length + '|' + ST.safeGen;
     if (st) k += ['top', 'right', 'bottom', 'left'].map(function (v) { return st.getPropertyValue('--hk-safe-' + v); }).join('|');
@@ -361,7 +369,8 @@
   // reads its class from its `size` attribute and its cell from
   // --hk-cell-w / --hk-cell-h. F (Full: the view's whole grid) is 0 x 0 here:
   // its cell says how many columns and rows (--hk-span-c / --hk-span-r).
-  var HOME_GRID = { sizes: { S: [1, 1], W: [2, 1], T: [1, 2], L: [2, 2], XL: [3, 2], XXL: [6, 2], F: [0, 0], C: [3, 1], XS: [1, 1] }, gap: TILE.gridGap, band: 60, pad: 1280 * 0.015 + 8 };
+  var HOME_GRID = { sizes: { S: [1, 1], W: [2, 1], T: [1, 2], L: [2, 2], XL: [3, 2], XXL: [6, 2], F: [0, 0], C: [3, 1], XS: [1, 1], FT: [0, 4], FM: [0, 3] },
+                    gap: TILE.gridGap, band: 60, pad: 1280 * 0.015 + 8 };
   // SQUARE CELLS (2026-10-30, docs/phase11/HOMEVIEW-LOOK.md "The numbers"): a
   // grid's `cell: square` -- 196 x 196, the tile's width with a square's
   // height, and HomeView's 13 px gap (6.7 % of a cell; tiles keep 10). A
@@ -743,6 +752,8 @@
     // surface is toned again at once: the tab bar and the cards of a quiet page kept `hk-still` after Motion came back
     // on, until the next page change, 2026-11-14)
     window.addEventListener('hk-look', function () { syncFlat(); });
+    // (the ground under the boxless blocks changed: their words with it -- flatTone's bareGround)
+    window.addEventListener('hk-ground', function () { syncFlat(); });
     // An inert gallery's readings belong to its card tree, never to the
     // page-wide client feed. Even a caller passing actions gets a read-only port.
     window.hkCards.previewClient = function (port) {
@@ -1052,6 +1063,7 @@
     window.hkCards.SAFE = SAFE;
     window.hkCards.safeArea = safeArea;
     window.hkCards.winSize = winSize;
+    window.hkCards.upright = upright;
     // A SCROLLER THAT FITS TAKES NO SIDEWAYS PAN (2026-10-30, Swipe Between
     // Pages, hk-pageswipe.js): a scroll container takes every sideways pan for
     // itself, scrollable or not, so the browser cancelled the page's swipe over

@@ -16,19 +16,20 @@
   // (sized(): the draft's, or the one a pure function is handed) and every
   // placement rule reads it as any size: at [0, 0] only, alone in its view.
   function sized(grid) {
-    if (grid && grid.cols > 0 && grid.rows > 0) SIZES.F = [grid.cols, grid.rows];
+    if (grid && grid.cols > 0 && grid.rows > 0) { SIZES.F = [grid.cols, grid.rows]; SIZES.FT = [grid.cols, 4]; SIZES.FM = [grid.cols, 3]; }   // (Full Width Tall, Medium: the grid's columns)
     return grid;
   }
   var NAMES = { accessory: 'Accessory', accessories: 'Accessory Group', scene: 'Scene', scenes: 'Scenes', now_playing: 'Now Playing',
     thermostat: 'Thermostat', camera: 'Camera', security: 'Security', timers: 'Timers', weather: 'Weather',
-    calendar: 'Calendar', battery: 'House Battery', people: 'People', vacuum: 'Vacuum', laundry: 'Laundry', tv: 'TV', swipe: 'Swipe', clock: 'Clock',
+    calendar: 'Calendar', battery: 'House Battery', people: 'People', vacuum: 'Vacuum', laundry: 'Laundry', dishwasher: 'Dishwasher', tv: 'TV', swipe: 'Swipe', clock: 'Clock',
     room: 'Room', scene_suggested: 'Suggested Scene', action: 'Action', everything: 'Everything', cameras: 'Cameras',
     power: 'Power', music: 'Music', doors: 'Doors & Locks', live_tv: 'Live TV', water: 'Water',
-    on_now: 'On Now', todo: 'To-do', energy_rings: 'Energy Rings', timeline: 'Recent', intercom: 'Intercom', house_status: 'House Status', alert: 'Alert', home: 'Home' };
+    on_now: 'On Now', todo: 'To-do', countdowns: 'Countdowns', meals: 'Meals', chores: 'Chores',
+      energy_rings: 'Energy Rings', timeline: 'Recent', intercom: 'Intercom', house_status: 'House Status', alert: 'Alert', home: 'Home' };
   var MAP_SUB = 'Extra Large: where everyone is, on a map, for anyone who can see this screen.';   // (Who's Home's Show Map says so: mockup 13b)
-  var SIZE_NAMES = { XS: 'Tiny', S: 'Small', W: 'Wide', C: 'Compact', T: 'Tall', L: 'Large', XL: 'Extra Large', XXL: 'Full Width', F: 'Full View' };
+  var SIZE_NAMES = { XS: 'Tiny', S: 'Small', W: 'Wide', C: 'Compact', T: 'Tall', L: 'Large', XL: 'Extra Large', XXL: 'Full Width', F: 'Full View', FT: 'Full Width Tall', FM: 'Full Width Medium' };
   // a size on a chip or a segment, short enough for four in a row
-  var SIZE_SHORT = { XS: 'Tiny', S: 'Small', W: 'Wide', C: 'Compact', T: 'Tall', L: 'Large', XL: 'X\u2011Large', XXL: 'Full', F: 'Full View' };
+  var SIZE_SHORT = { XS: 'Tiny', S: 'Small', W: 'Wide', C: 'Compact', T: 'Tall', L: 'Large', XL: 'X\u2011Large', XXL: 'Full', F: 'Full View', FT: 'Full Tall', FM: 'Full Medium' };
   // TINY (XS, 2026-11-08): half a cell, at[2] 1 its bottom half -- the places here count in half rows: a Tiny block one, the rest two
   function y2(it) { return it.at[1] * 2 + (it.size === 'XS' && it.at[2] ? 1 : 0); }
   function h2(size) { return size === 'XS' ? 1 : SIZES[size][1] * 2; }
@@ -45,7 +46,8 @@
     ['Rooms & Lights', ['home', 'room', 'accessory', 'accessories', 'action', 'on_now']], ['Scenes', ['scene', 'scenes', 'scene_suggested']],
     ['Climate', ['thermostat', 'weather']], ['Music', ['now_playing', 'music', 'tv', 'live_tv', 'intercom']],
     ['Security & Cameras', ['security', 'doors', 'camera', 'cameras']],
-    ['Info', ['house_status', 'alert', 'swipe', 'clock', 'timers', 'calendar', 'todo', 'battery', 'power', 'energy_rings', 'water', 'people', 'vacuum', 'laundry', 'timeline', 'everything']]
+    ['Info', ['house_status', 'alert', 'swipe', 'clock', 'timers', 'calendar', 'countdowns', 'meals', 'chores', 'todo',
+      'battery', 'power', 'energy_rings', 'water', 'people', 'vacuum', 'laundry', 'dishwasher', 'timeline', 'everything']]
   ];
   var DESCRIPTIONS = { room: 'Your room’s lights, fans and speaker', accessory: 'One light, switch or other accessory', accessories: 'Accessories you choose, in swipe pages',
     action: 'One tap for a household job', scene: 'Set a favorite scene', scenes: 'Your scenes together',
@@ -54,12 +56,14 @@
     camera: 'One camera, or swipe between cameras', cameras: 'Up to nine cameras at once; Full View fills the page', clock: 'Digital or analog, with or without its box',
       timers: 'Timers and quick starts',
     calendar: 'Your upcoming events', battery: 'Your home’s stored energy', people: 'Who is home', vacuum: 'Cleaning status; Large adds controls and Clean Areas',
-      laundry: 'Your washer and dryer: what each is doing and when it’s done', tv: 'A room’s TV and Apple TV: what’s on, your apps, the volume and a remote',
+      laundry: 'Your washer and dryer: what each is doing and when it’s done',
+      dishwasher: 'Your dishwasher: what it is doing and when it’s done', tv: 'A room’s TV and Apple TV: what’s on, your apps, the volume and a remote',
       swipe: 'Cards to swipe between, each with its own settings',
     everything: 'Open the screen’s full menu', power: 'Solar, the house, the battery and the grid right now',
     music: 'Choose speakers, then a playlist', doors: 'Locks, doors, windows and the garage', live_tv: 'Your channels; tap one to watch',
     water: 'Today’s water; Extra Large adds the main supply',
-    on_now: 'What’s on in the house, and a way to turn it off', todo: 'A to-do list; tick items off', energy_rings: 'The Energy page’s rings: today, this week or this month',
+    on_now: 'What’s on in the house, and a way to turn it off', todo: 'A to-do list; tick items off', countdowns: 'Days to go to the events that matter', meals: 'The week’s meals, today first',
+    chores: 'Each person’s chores today, to tick off', energy_rings: 'The Energy page’s rings: today, this week or this month',
     intercom: 'Speak a message into the rooms you pick',
     timeline: 'What just happened at the house; in the morning, how the night went',
     home: 'Your home’s page in a sheet: its rooms, scenes and cameras',
@@ -67,10 +71,12 @@
   var GLYPHS = { room: 'mdi:sofa', accessory: 'mdi:lightbulb', accessories: 'mdi:view-grid', action: 'mdi:gesture-tap', scene: 'mdi:palette',
     scenes: 'mdi:palette', scene_suggested: 'mdi:weather-sunset', thermostat: 'mdi:thermostat', weather: 'mdi:weather-partly-cloudy',
     now_playing: 'mdi:music', security: 'mdi:shield-home', camera: 'mdi:camera', cameras: 'mdi:cctv', clock: 'mdi:clock', timers: 'mdi:timer-outline',
-    calendar: 'mdi:calendar', battery: 'mdi:home-battery', people: 'mdi:account', vacuum: 'mdi:robot-vacuum', laundry: 'mdi:washing-machine', tv: 'mdi:television',
+    calendar: 'mdi:calendar', battery: 'mdi:home-battery', people: 'mdi:account', vacuum: 'mdi:robot-vacuum', laundry: 'mdi:washing-machine', dishwasher: 'mdi:dishwasher',
+    tv: 'mdi:television',
       swipe: 'mdi:gesture-swipe-horizontal', everything: 'mdi:dots-horizontal',
     power: 'mdi:lightning-bolt', music: 'mdi:speaker-multiple', doors: 'mdi:door-closed-lock', live_tv: 'mdi:television-classic', water: 'mdi:water',
-    on_now: 'mdi:lightbulb-on', todo: 'mdi:clipboard-check', energy_rings: 'mdi:lightning-bolt', timeline: 'mdi:history', intercom: 'mdi:microphone', house_status: 'mdi:home',
+    on_now: 'mdi:lightbulb-on', todo: 'mdi:clipboard-check', countdowns: 'mdi:timer-sand', meals: 'mdi:silverware-fork-knife', chores: 'mdi:check-circle-outline',
+      energy_rings: 'mdi:lightning-bolt', timeline: 'mdi:history', intercom: 'mdi:microphone', house_status: 'mdi:home',
       home: 'mdi:home-outline',
       alert: 'mdi:alert-circle' };
   // AN OPTION'S NAME in the panel: by its kind (hk-grid-catalog.js opts), else by its own name
@@ -78,7 +84,8 @@
     speaker: 'Speaker', scene: 'Scene', scenes: 'Scenes', calendars: 'Calendars', area: 'Room', action: 'Does', windows: 'Time Windows', alarm: 'Alarm',
     cameras: 'Cameras', refresh: 'Refresh', todo: 'List' };
   var RULE_MARK = '#rule:';                 // (a block's id has no # in it: hk_core ITEM_ID)
-  var NAME_LABELS = { sky: 'Sky Background', title: 'Group Name', clock_style: 'Style', bare: 'Hide Box', big: 'Big Temperature', month: 'Month View', color: 'Color', map: 'Show Map' };
+  var NAME_LABELS = { sky: 'Sky Background', title: 'Group Name', clock_style: 'Style', bare: 'Hide Box', big: 'Big Temperature', month: 'Month View', color: 'Color', map: 'Show Map',
+    past: 'Show Finished Events', all_day: 'Hide All-Day Events', location: 'Show Location', date: 'Show Date', weather: 'Show Weather' };
   // ONE THING OR PAGES THAT SWIPE, in each card's words: [one, its automatic source]
   var SHOW = { room: ['One Room', 'Swipe Between Rooms'], camera: ['One Camera', 'Swipe All Cameras'],
     thermostat: ['One Thermostat', 'Swipe All Thermostats'], now_playing: ['One Speaker', 'Swipe All Speakers'],
@@ -128,7 +135,7 @@
       item.at[0] + z[0] <= grid.cols && item.at[1] + z[1] <= grid.rows;
   }
   function valid(grid) {
-    return COLS.indexOf(grid.cols) >= 0 && Number.isInteger(grid.rows) && grid.rows >= 2 && grid.rows <= 6 &&
+    return COLS.indexOf(grid.cols) >= 0 && Number.isInteger(grid.rows) && grid.rows >= 2 && grid.rows <= 7 &&
       grid.frame.length === 2 && Number.isInteger(grid.frame[0]) && Number.isInteger(grid.frame[1]) &&
       grid.frame[0] >= 320 && grid.frame[0] <= 3840 && grid.frame[1] >= 320 && grid.frame[1] <= 2160 &&
       grid.items.length <= 24 && grid.items.every(function (it, i) {

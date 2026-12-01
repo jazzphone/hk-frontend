@@ -26,7 +26,7 @@
   // "the grid's own" (span()) -- at [0, 0] only, so the only block in its
   // view; offered for `cameras` alone
   // C, Compact (2026-11-07): three columns by one row, Security's HomeView presentation's alone (home_grid.py)
-  var SIZES = { S: [1, 1], W: [2, 1], T: [1, 2], L: [2, 2], XL: [3, 2], XXL: [6, 2], F: [0, 0], C: [3, 1], XS: [1, 1] };   // (XS, Tiny: half a cell, at[2] 1 the bottom)
+  var SIZES = { S: [1, 1], W: [2, 1], T: [1, 2], L: [2, 2], XL: [3, 2], XXL: [6, 2], F: [0, 0], C: [3, 1], XS: [1, 1], FT: [0, 4], FM: [0, 3] };   // (XS, Tiny: half a cell, at[2] 1 the bottom)
   function span(size, cols, rows) { var z = SIZES[size]; return z ? [z[0] || cols, z[1] || rows] : null; }
   // A CELL'S SHAPE (the grid's `cell`; 2026-10-30, docs/phase11/HOMEVIEW-LOOK.md):
   // a tile, 196 x 150 with a 10 px gap, or a square, 196 x 196 with HomeView's
@@ -192,9 +192,12 @@
       var id = o.entity || ctx.weather;
       return id ? Object.assign({ type: 'custom:hk-weather-band-card', section: 'hero', entity: id, sky: o.sky === true }, o.big ? { big: true } : {})
                 : stand('Weather', 'hk:weather-partly-cloudy', 'Choose a weather entity in Settings → Weather.'); } },
-    calendar: { sizes: ['S', 'W', 'T', 'L', 'XL'], sources: [], opts: { calendars: 'calendars', days: 'days', month: 'boolean', tap: 'tap_target' }, card: function (s, o) {
-      return Object.assign({ type: 'custom:hk-calendar-pane-card' }, o.calendars ? { calendars: o.calendars } : {}, o.days ? { days: o.days } : {},
-                           o.month ? { month: true } : {}); } },
+    calendar: { sizes: ['S', 'W', 'T', 'L', 'XL', 'FM', 'FT'], sources: [],
+      opts: { calendars: 'calendars', days: 'days', month: 'boolean', show: 'calendar_show', past: 'boolean', all_day: 'boolean', location: 'boolean', tap: 'tap_target' },
+      card: function (s, o) {
+        return Object.assign({ type: 'custom:hk-calendar-pane-card' }, o.calendars ? { calendars: o.calendars } : {}, o.days ? { days: o.days } : {},
+                             o.month ? { month: true } : {}, o.show ? { show: o.show } : {}, o.past ? { past: true } : {}, o.all_day ? { all_day: true } : {},
+                             o.location ? { location: true } : {}); } },
     battery: { sizes: ['S', 'W', 'T', 'L', 'XL'], sources: [], opts: { tap: 'tap_target' }, card: function (s, o, ctx) {
       // the house battery the Energy feature names (hk-energy.js), sized to the block (G2)
       var B = ctx.battery;
@@ -219,9 +222,16 @@
       return stand('Swipe', 'mdi:gesture-swipe-horizontal', 'Add the cards to swipe between in the editor.'); } },
     laundry: { sizes: ['S', 'W', 'T', 'L', 'XL'], sources: [], opts: { tap: 'tap_target' }, card: function (s) {
       return { type: 'custom:hk-grid-laundry-card', size: s }; } },
+    // DISHWASHER (phase 39, docs/phase39/DISHWASHER.md; hk-dishwasher-card.js): Laundry's block reading the house's dishwasher
+    dishwasher: { sizes: ['S', 'W', 'T', 'L', 'XL'], sources: [], opts: { tap: 'tap_target' }, card: function (s) {
+      return { type: 'custom:hk-grid-dishwasher-card', size: s }; } },
     // every size, HK's clock or a screensaver face, with or without its box (2026-10-24)
-    clock: { sizes: ['S', 'W', 'T', 'L', 'XL', 'XXL'], sources: [], opts: { clock_style: 'clock_style', bare: 'boolean', tap: 'tap_target' }, card: function (s, o) {
-      return Object.assign({ type: 'custom:hk-grid-clock-card' }, o.clock_style ? { clock_style: o.clock_style } : {}, o.bare ? { bare: true } : {}); } },
+    clock: { sizes: ['S', 'W', 'T', 'L', 'XL', 'XXL'], sources: [],
+      opts: { clock_style: 'clock_style', bare: 'boolean', clock_align: 'clock_align', clock_size: 'clock_size', date: 'boolean', weather: 'boolean', tap: 'tap_target' },
+      card: function (s, o) {
+        return Object.assign({ type: 'custom:hk-grid-clock-card' }, o.clock_style ? { clock_style: o.clock_style } : {}, o.bare ? { bare: true } : {},
+                             o.clock_align ? { clock_align: o.clock_align } : {}, o.clock_size ? { clock_size: o.clock_size } : {}, o.date ? { date: true } : {},
+                             o.weather ? { weather: true } : {}); } },
     // THE PAGES' OWN PANELS (2026-10-24; hk-grid-cards.js hk-grid-panel-card),
     // each read live from the house's settings as its page reads them
     power: { sizes: ['S', 'W', 'T', 'L', 'XL'], sources: [], opts: { tap: 'tap_target' }, card: function () { return panel('power'); } },
@@ -262,6 +272,14 @@
       return Object.assign({ type: 'custom:hk-on-now-card' }, o.open === 'page' ? { open: 'page' } : {}, gl(o)); } },
     todo: { sizes: ['S', 'W', 'T', 'L', 'XL'], sources: [], opts: { entity: 'todo', tap: 'tap_target' }, card: function (s, o) {
       return Object.assign({ type: 'custom:hk-todo-card' }, o.entity ? { entity: o.entity } : {}); } },
+    // THE FAMILY BLOCKS (2026-11-29, the owner: "add these as cards ... for the Main dashboard too"; hk-calendar-family.js): what
+    // Settings -> Calendar says -- the countdown words, the meals calendar, the people's chores
+    countdowns: { sizes: ['S', 'W', 'T', 'L', 'XL'], sources: [], opts: { tap: 'tap_target' }, card: function () { return { type: 'custom:hk-family-card', kind: 'countdowns' }; } },
+    meals: { sizes: ['W', 'T', 'L', 'XL'], sources: [], opts: { tap: 'tap_target' }, card: function () { return { type: 'custom:hk-family-card', kind: 'meals' }; } },
+    // (`person`, 2026-11-29, the owner: "a list of chores for a person selected...so in my case, my daughter...she could tap them"):
+    // one person's chores as a list to tick off, else everyone's
+    chores: { sizes: ['S', 'W', 'T', 'L', 'XL', 'XXL'], sources: [], opts: { person: 'chore_person' }, card: function (s, o) {
+      return Object.assign({ type: 'custom:hk-family-card', kind: 'chores' }, o.person ? { person: o.person } : {}); } },
     // Small's figures (2026-11-12, the owner: "an option to always show the data, not just on tap"): On Tap (the default) or Always
     energy_rings: { sizes: ['S', 'W', 'T', 'L', 'XL'], sources: [], opts: { period: 'period', figures: 'rings_figures', tap: 'tap_target' }, card: function (s, o) {
       return Object.assign({ type: 'custom:hk-energy-rings-card', period: o.period || 'day' }, o.figures === 'always' ? { figures: 'always' } : {}); } },
@@ -833,10 +851,11 @@
   // A CARD'S NAME, for a sheet's title when it has none of its own (and the editor's palette)
   var NAMES = { accessory: 'Accessory', accessories: 'Accessory Group', scene: 'Scene', scenes: 'Scenes', now_playing: 'Now Playing',
     thermostat: 'Thermostat', camera: 'Camera', security: 'Security', timers: 'Timers', weather: 'Weather',
-    calendar: 'Calendar', battery: 'House Battery', people: 'People', vacuum: 'Vacuum', laundry: 'Laundry', tv: 'TV', swipe: 'Swipe', clock: 'Clock',
-    room: 'Room', scene_suggested: 'Suggested Scene', action: 'Action', everything: 'Everything', cameras: 'Cameras',
+    calendar: 'Calendar', battery: 'House Battery', people: 'People', vacuum: 'Vacuum', laundry: 'Laundry', dishwasher: 'Dishwasher', tv: 'TV', swipe: 'Swipe',
+    clock: 'Clock', room: 'Room', scene_suggested: 'Suggested Scene', action: 'Action', everything: 'Everything', cameras: 'Cameras',
     power: 'Power', music: 'Music', doors: 'Doors & Locks', live_tv: 'Live TV', water: 'Water',
-    on_now: 'On Now', todo: 'To-do', energy_rings: 'Energy Rings', timeline: 'Recent', intercom: 'Intercom', house_status: 'House Status', alert: 'Alert', home: 'Home' };
+    on_now: 'On Now', todo: 'To-do', countdowns: 'Countdowns', meals: 'Meals', chores: 'Chores',
+      energy_rings: 'Energy Rings', timeline: 'Recent', intercom: 'Intercom', house_status: 'House Status', alert: 'Alert', home: 'Home' };
 
   // ------------------------------------------------------------ an Alert's settings
   // AN ALERT'S ROWS (hk-grid-editor.js fields, for card `alert`): the headline, its own line, the accessory it counts the time

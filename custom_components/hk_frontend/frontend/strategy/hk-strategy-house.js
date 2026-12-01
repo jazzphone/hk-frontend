@@ -354,7 +354,12 @@
       var d = id.split('.')[0];
       var e = (client.entities || {})[id], dv = e && e.device_id && (client.devices || {})[e.device_id];
       var a = accOf(id), show = a && a.show_as;
-      var t, lm = window.hkLaundry && window.hkLaundry.placed(client).by[id]; if (lm) return sized(Object.assign(window.hkLaundry.tile(lm, name), { entity: id, view_layout: TALL }));
+      // A WASHER, A DRYER OR THE DISHWASHER (phases 22, 39): its tile stands for it, Tall unless its accessory's Size says Regular (the
+      // owner, 2026-11-30: the Dishwasher "on the generated dashboard with the HomeKit Style Pill and tall Pill")
+      var t, lm = window.hkLaundry && window.hkLaundry.placed(client).by[id];
+      if (lm) return resized(sized(Object.assign(window.hkLaundry.tile(lm, name), { entity: id, view_layout: TALL })), a && a.size);
+      var DW = /** @type {any} */ (window).hkDishwasher, dm = DW && DW.placed(client).by[id];
+      if (dm) return resized(sized(Object.assign(DW.tile(dm, name), { entity: id, view_layout: TALL })), a && a.size);
       if (show && (d === 'switch' || d === 'light' || d === 'input_boolean')) {
         // drawn as what it is shown as: a switch's tile, with that glyph and,
         // for a fan, the fans' blue
@@ -466,8 +471,18 @@
     // one pass in its options (`__build`, copied into every per-room options
     // object by Object.assign) and rooms() only picks and orders from it. Kept
     // per BUILD, not per client: a second build always looks again.
+    // the machines that stand in their rooms by an entity of theirs: hkLaundry's washers and dryers and hkDishwasher's dishwasher
+    function placedMachines(client) {
+      var out = { by: {}, area: {} }, DW = /** @type {any} */ (window).hkDishwasher;
+      [window.hkLaundry, DW].forEach(function (M) {
+        if (!M) return;
+        var p = M.placed(client);
+        Object.keys(p.by).forEach(function (id) { out.by[id] = p.by[id]; out.area[id] = p.area[id]; });
+      });
+      return out;
+    }
     function byArea(client, opts) {
-      var hide = hideOf(opts), into = INTO(), build = opts && opts.__build, laundry = window.hkLaundry ? window.hkLaundry.placed(client) : { by: {}, area: {} };   // (washers, dryers)
+      var hide = hideOf(opts), into = INTO(), build = opts && opts.__build, laundry = placedMachines(client);   // (washers, dryers, the dishwasher)
       var key = JSON.stringify([opts.exclude_entities || [], opts.exclude_devices || [], opts.exclude_areas || [],
                                 opts.include_entities || [], into, Object.keys(laundry.by)]);
       var memo = build && build.byArea;

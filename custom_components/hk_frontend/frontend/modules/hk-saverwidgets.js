@@ -998,7 +998,8 @@
       inline: {
         read: function (X) {
           var m = musicOn(X);
-          return m ? { text: String(m.title) + (m.artist ? DOT + m.artist : ''), gl: 1 } : { off: true, text: '' };
+          var by = [m && m.artist, m && m.from].filter(Boolean).join(DOT);   // (where it comes from: hkMusic.contexts' `from`)
+          return m ? { text: String(m.title) + (by ? DOT + by : ''), gl: 1 } : { off: true, text: '' };
         },
         draw: function (s) { return inl(NOTE, s.text); },
         text: function (s) { return s.text; },
@@ -1009,7 +1010,7 @@
         read: function (X) {
           var m = musicOn(X);
           var w = m ? roomsOf(m) : null;
-          return m ? { title: String(m.title), artist: String(m.artist || ''), room: w.one, more: w.more, pic: String(m.pic || ''),
+          return m ? { title: String(m.title), artist: [m.artist, m.from].filter(Boolean).join(DOT), room: w.one, more: w.more, pic: String(m.pic || ''),
                        glyph: (window.hkIcons && window.hkIcons.speaker ? window.hkIcons.speaker(m.key) : 'hk:homepod') } : { off: true };
         },
         draw: function (s) {
@@ -1390,7 +1391,10 @@
     try {
       K.load(client, ids, from, to).then(function (got) {
         if (n !== CAL.n) return;
-        done(); CAL.evs = (got && got.evs) || []; CAL.at = Date.now(); CAL.failAt = 0;
+        // (the words kept off the main calendar, Settings -> Calendar's "Show On Main Calendar")
+        var HS = window.hkSettings;
+        CAL.evs = ((got && got.evs) || []).filter(function (e) { return !HS || !HS.onMain || HS.onMain(e.title); });
+        done(); CAL.at = Date.now(); CAL.failAt = 0;
         CAL.watchers.slice().forEach(function (f) { f(); });
       }, function () { if (n === CAL.n) { done(); CAL.failAt = Date.now(); } });
     } catch (e) { done(); CAL.failAt = now; }

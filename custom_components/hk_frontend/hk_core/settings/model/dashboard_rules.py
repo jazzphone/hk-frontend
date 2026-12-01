@@ -55,14 +55,14 @@ BOARD_PAGE_ROOMS = ("floor", "order")
 
 # THE CHIPS (hk-chip.js KIND_ORDER): which a dashboard shows, in its order.
 CHIP_KINDS = ("weather_alert", "security", "doors_windows", "climate", "lights", "blinds",
-              "timers", "vacuums", "laundry", "speakers", "water", "energy")
+              "timers", "vacuums", "laundry", "dishwasher", "speakers", "water", "energy")
 
-CHIPS_QUIET = ["weather_alert", "doors_windows", "blinds", "laundry", "water"]
+CHIPS_QUIET = ["weather_alert", "doors_windows", "blinds", "laundry", "dishwasher", "water"]
 
 # THE PAGES a generated dashboard can have (hk-strategy.js), in menu order.
 # Energy: the Energy feature's page (features/energy), while it is added.
 PAGE_KINDS = ("weather", "calendar", "cameras", "live_tv", "security", "doors_windows", "climate", "lights",
-              "timers", "vacuums", "music", "water", "energy", "power", "timeline", "rooms")
+              "timers", "vacuums", "laundry", "music", "water", "energy", "power", "timeline", "rooms")
 
 # A DASHBOARD'S PAGE ORDER: the kinds above, plus Browse Music as a place of
 # its own (it comes with Play Music -- never on its own -- and follows it
@@ -398,7 +398,10 @@ BOARD_DEFAULTS: dict[str, Any] = {
     # HOME STYLE (Home Grid, docs/phase11/HOME-GRID.md): "generated", Home as
     # every screen builds it, or "grid" -- Home is this screen's own layout,
     # home_grid (home_grid.py; None: none yet, and Home is generated)
-    "home_style": "generated", "home_grid": None}
+    "home_style": "generated", "home_grid": None,
+    # HOMEVIEW PAGES (docs/phase36/PLAN.md): the pages an Apple HomeView draws for itself, drawn so on any device (a
+    # computer, for a look and a screenshot); a HomeView draws them whatever this says
+    "homeview_pages": False}
 
 # THE PAGES SCREEN, a screen's own (pages_screen_own: only the fields it sets); None is Same as All Screens
 BOARD_DEFAULTS["pages_screen"] = None
@@ -564,6 +567,13 @@ def board(data: Mapping[str, Any] | None) -> dict[str, Any]:
     hv = str(d.get("home_view") or "").strip()
     out["home_view"] = hv if PAGE_PATH.match(hv) else ""
     out["home_style"] = pick("home_style", HG.HOME_STYLES)
+    out["homeview_pages"] = d.get("homeview_pages") is True
+    # (Pages Screen -> Opens On: Pages Screen, 2026-11-25 only, is Home Style: Launcher now: it said the same, whatever
+    # the Home Style. The field is gone from what's written, so the screen's next choice is its own -- its Home Grid's
+    # layout kept for it.)
+    ps_was = d.get("pages_screen")
+    if isinstance(ps_was, dict) and ps_was.get("opens") == "pages":
+        out["home_style"] = "launcher"
     out["home_grid"] = HG.layout(d.get("home_grid"))
     out["menu_top"] = list(dict.fromkeys(k for k in (strs(d.get("menu_top")) or []) if VIEW_PATH.match(k)))
     t = tab_position(d.get("tab_position"))

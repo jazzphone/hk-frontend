@@ -28,6 +28,7 @@
       water: { status: ['leaks', 'valves'], exclude_areas: [] },
       security: { status: ['security', 'locks', 'garage', 'doors', 'windows', 'leaks'], exclude_areas: [] },
       vacuums: { status: ['vacuums', 'vacuum_battery'], exclude_areas: [] },
+      laundry: { status: ['laundry'], exclude_areas: [] },
       timers: { status: ['timers'], exclude_areas: [] }
     },
     // the page headers (settings.HEADERS; hk-headers.js): null is Automatic
@@ -37,7 +38,8 @@
       security: { show: true, callouts: true, front_door: null, back_door: null, garage: null, low_battery: 20 },
       water: { show: true, meter: null, supply: null },
       timers: { show: true, presets: [5, 10, 15, 20, 30, 60], names: ['Pasta', 'Oven', 'Laundry', 'Tea', 'Kids', 'Break'] },
-      vacuums: { show: true, counters: null, water_tank: true, water_clear: 24 }
+      vacuums: { show: true, counters: null, water_tank: true, water_clear: 24 },
+      laundry: { show: true }
     },
     security: { alarm: null, garage: [], locks: [], doors: [], windows: [] },
     clock: { time: 'sensor.time', date: 'sensor.date' },
@@ -117,7 +119,8 @@
                app: {} },
     car: { dashboards: [], widths: {} },
     generated: { exclude_areas: [], exclude_devices: [], exclude_entities: [], include_entities: [] },
-    features: { vacuum_script: null, alarm_bad_code: null, laundry: [], laundry_clear: 4, tv_sets: [], tv_apps: [], tv_show: 'recent', tv_icons: true, thermostats: [], temperature: null, power: null,
+    features: { vacuum_script: null, alarm_bad_code: null, laundry: [], laundry_clear: 4, dishwasher: [], dishwasher_clear: 4, tv_sets: [], tv_apps: [], tv_show: 'recent', tv_icons: true,
+      thermostats: [], temperature: null, power: null,
                 house_timers: [], timer_sound: 'bell', timer_ring_for: 60, timer_tablet: true, timer_speaker: true, timer_also: [], timer_phone: '', timer_volume: 40, timer_wake: true,
                   homepod_rooms: {},
                   timer_include: [], timer_ignore: [] },
@@ -155,6 +158,8 @@
       tile_icons: 'auto',
       // CARD DESIGN (docs/phase34/PLAN.md): the Home Grid's cards as they are, or drawn from the kit (hk-kit.js)
       thermostat_style: 'dial', bright_pages: 'home', bars_blur: 'live', text_glow: true, details: true, browse_view: 'music-browse', sky_switch: null,
+      // THE MUSIC PAGE'S PLAYER, HELD UPRIGHT (2026-11-29, hk-music.js _upMode): full (A or B by the queue) or compact
+      music_player: 'full',
             photos: 'media-source://media_source/local/photos', page_pills: {}, page_accents: {}, look_undo: null,
             // FLAT COLORS (settings.py flat_colors; resolveFlatColors)
             flat_colors: { accent: 'auto', off_tint: 'auto', pages: 'accent' }, flat_page_colors: {},
@@ -185,7 +190,8 @@
     // The Calendar page and the screensaver's calendar pane (All Screens ->
     // Calendar): the calendars shown, in order (empty: every calendar), and
     // each one's colour (a page pill colour)
-    calendar: { entities: [], colors: {}, keywords: [], event_colors: {} },
+    calendar: { entities: [], colors: {}, keywords: [], event_colors: {}, people: [], countdowns: { words: ['Birthday', 'Vacation', 'Trip'], days: 120 },
+                meals: '', meal_words: ['Breakfast', 'Lunch', 'Dinner'], chore_words: ['Chore'], off_main: [], view: 'month', week_style: 'columns', hours: [7, 22], event_marks: {}, chores_done: [] },
     // NOW PLAYING's place (All Screens -> Now Playing; a screen's np_* keys
     // over it): a side pane or the bar on tablets & computers, the bar's
     // place there and on phones (hk-base.js nowPlaying)
@@ -195,7 +201,7 @@
     side_pane: { side: 'right', width: 'standard',
                  dashboard: { show: 'off', sections: [{ kind: 'weather' }, { kind: 'calendar' }, { kind: 'now_playing', when: 'active' }] },
                  saver: { show: 'off', sections: [{ kind: 'clock', size: 'tiny' }, { kind: 'calendar' }, { kind: 'now_playing', size: 'less', when: 'active' }] },
-                 doorbell: true, headings: true, saver_headings: true, dim: 'glass' },
+                 doorbell: true, headings: true, saver_headings: true, dim: 'glass', band: 'bottom' },
     // Browse Music (HK Settings -> Features -> Music). The Discover rows arrive as
     // the queries themselves (settings.py discover_rows); these are its
     // default five.
@@ -208,7 +214,7 @@
     ] },
     // THE PAGES SCREEN (settings.py PAGES_SCREEN_DEFAULTS, Phase J): All
     // Screens'; a screen's own fields over it (pagesScreen())
-    pages_screen: { show: 'off', icons: 'menu', rooms: 'folder', widgets: [], pill: 'auto', clock: 'off', opens: 'home' }
+    pages_screen: { show: 'off', icons: 'menu', rooms: 'folder', widgets: [], pill: 'auto', clock: 'off' }
   };
 
   G.hkSettingsDefaults = DEFAULTS;

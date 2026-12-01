@@ -190,10 +190,11 @@
     var on = hot.length;
     if (!live.length) {
       // a sleepy sensor that has said nothing since Home Assistant started
-      // is "unknown", not gone: No Report, as its tile says (the Water page)
+      // is "unknown", not gone: No Report, as its tile says -- and a leak
+      // sensor's unknown is dry, None (it reports only water; 2026-11-29)
       var silent = SENSE[k] && ids.every(function (id) { return st[id] && st[id].state === 'unknown'; });
       return { kind: k, title: (SENSE[k] || [])[0] || (n === 1 ? '' : n + ' ') + NOUN[k][n === 1 ? 0 : 1],
-               value: silent ? 'No Report' : 'Unavailable', ids: ids, dim: true, on: 0 };
+               value: silent ? (k === 'leaks' ? SENSE[k][1] : 'No Report') : 'Unavailable', ids: ids, dim: true, on: 0 };
     }
     if (SENSE[k]) {
       var w = SENSE[k], title = w[0], value = w[on ? 2 : 1];
@@ -319,7 +320,12 @@
                     security: ['security', 'locks', 'garage', 'doors', 'windows', 'leaks', 'motion', 'occupancy'],
                     // the Vacuums and Timers pages (2026-10-16, the utility pages' plan): what
                     // is working, and how the batteries are (HK Settings -> Pages)
-                    vacuums: ['vacuums', 'vacuum_battery'], timers: ['timers'] };
+                    vacuums: ['vacuums', 'vacuum_battery'], timers: ['timers'],
+                    // the Cameras page (2026-11-26, from the HomeView's): how many and whether they are all live, and the
+                    // latest thing one of them saw
+                    cameras: ['cameras', 'detections'],
+                    // the Laundry page (phase 37): one line for the machines, whatever they are doing
+                    laundry: ['laundry'] };
   var CLIMATE_KINDS = PAGE_ROWS.climate;
   function rowSetting(page) {
     var HS = window.hkSettings;
@@ -338,11 +344,13 @@
   function pageItems(client, page, o) {
     o = o || {};
     if (page === 'climate') return climateItems(client, o);
+    // (laundry is no Home Assistant kind: its machines are hkLaundry's, so no member lists to build)
+    if (page === 'laundry') return picked(page, o).map(function () { return UTILITY.laundry(client); }).filter(Boolean);
     var S = window.hkStrategy;
     var by = S && S.pageMembers ? S.pageMembers(client, page, o) : {};
     return picked(page, o).map(function (k) {
       // (the batteries are the vacuums')
-      return UTILITY[k] ? UTILITY[k](client, by[k] || (k === 'vacuum_battery' ? by.vacuums : null) || [])
+      return UTILITY[k] ? UTILITY[k](client, by[k] || (k === 'vacuum_battery' ? by.vacuums : null) || [], by)
                         : describe(client, k, by[k] || [], true);
     }).filter(Boolean);
   }
@@ -352,6 +360,24 @@
   var BAT = { ents: null, by: {} };
   var VAC_BUSY = { cleaning: 'Cleaning', returning: 'Returning', paused: 'Paused' };
   var UTILITY = {
+    // THE LAUNDRY PAGE'S ROW (phase 37): "Washer & Dryer" over what matters now -- "Drying · Done at 7:06 PM"; two machines, "2 Machines"
+    // over "Washer Done · Dryer 52 min left"; "Ready" when nothing runs. Read from hkLaundry (the machines, not entities by kind), each
+    // machine's own parts the tap and the card's signature follow
+    laundry: function (client) {
+      var L = window.hkLaundry, list = L && client ? L.lookAll(client) : [], n = list.length;
+      if (!n) return null;
+      var lead = L.first(list), ids = [], alert = list.some(function (o) { return o.state === 'leak' || o.state === 'error'; });
+      L.machines(client).forEach(function (m) { ids = ids.concat(L.ids(client, m)); });
+      var busy = list.filter(function (o) { return o.runs || o.state === 'done' || o.state === 'wrinkle' || o.state === 'leak' || o.state === 'error'; });
+      var value;
+      if (n === 1) {
+        var o = list[0], tail = o.runs && o.endsWords ? o.endsWords : o.runs && o.state !== 'delayed' && o.sub && o.sub !== o.title ? o.sub : '';
+        value = o.state === 'off' ? 'Ready' : o.title + (tail ? ' \u00b7 ' + tail : '');
+      } else if (!busy.length) value = list.every(function (o) { return o.state === 'offline'; }) ? 'Unavailable' : 'Ready';
+      else value = busy.sort(function (a, b) { return L.rank(a) - L.rank(b); }).slice(0, 2).map(function (o) { return o.name + ' ' + o.short; }).join(' \u00b7 ');
+      return { kind: 'laundry', title: n === 1 ? list[0].name : n + ' Machines', value: value, ids: ids, machine: lead.id,
+               dim: !busy.length, on: busy.length, alert: alert };
+    },
     vacuums: function (client, ids) {
       var st = client.states || {}, n = ids.length;
       if (!n) return null;
@@ -394,6 +420,34 @@
                value: (lo === hi ? lo + '%' : lo + '\u2013' + hi + '%') + (lo <= 20 ? ' \u00b7 Low' : ''),
                ids: lows.map(function (x) { return x.id; }), dim: false, on: 1, alert: lo <= 20, battery: lo };
     },
+    // THE CAMERAS: how many, and whether every one is up
+    cameras: function (client, ids) {
+      var st = client.states || {}, n = ids.length;
+      if (!n) return null;
+      var gone = ids.filter(function (id) { return !st[id] || OFF[st[id].state]; }).length;
+      return { kind: 'cameras', title: n === 1 ? 'Camera' : n + ' Cameras',
+               value: gone ? (gone === n ? 'Unavailable' : gone + ' Unavailable') : (n === 1 ? 'Live' : 'All Live'),
+               ids: ids, dim: gone === n, on: n - gone, alert: false };
+    },
+    // THE LATEST THING A CAMERA SAW: what (Person, Vehicle, Package...), which camera, and when -- a clock time, not "2m
+    // ago", so the row needs no clock of its own (it is drawn when a state changes). Seeing it now is the row's alert;
+    // a tap opens that camera.
+    detections: function (client, ids, by) {
+      var st = client.states || {}, best = null, now = Date.now();
+      ids.forEach(function (k) {
+        var s = st[k];
+        if (!s || OFF[s.state]) return;
+        var at = s.state === 'on' ? now : Date.parse(s.last_changed);
+        if (isFinite(at) && (!best || at > best.at || (s.state === 'on' && !best.on))) best = { id: k, at: at, on: s.state === 'on' };
+      });
+      if (!ids.length) return null;
+      if (!best || now - best.at > 86400000) return { kind: 'detections', title: 'Motion', value: 'None Today', ids: [], dim: true, on: 0 };
+      var cam = by && by.camera_of && by.camera_of[best.id], s0 = st[best.id];
+      var when = best.on ? 'Now' : new Date(best.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      var where = cam ? cameraLabel(client, cam) : '';
+      return { kind: 'detections', title: detectionKind(best.id, s0), value: (where ? where + ' \u00b7 ' : '') + when,
+               ids: cam ? [cam] : [best.id], dim: false, on: best.on ? 1 : 0, alert: best.on };
+    },
     timers: function (client, ids) {
       var st = client.states || {};
       if (!ids.length) return null;
@@ -406,6 +460,16 @@
                ids: ids, dim: !run && !pause, on: run + pause };
     }
   };
+  // a detection sensor's kind, by its name; a camera's own name, its device's (as the camera sheet says it)
+  function detectionKind(id, st) {
+    var s = (id + ' ' + ((st && st.attributes && st.attributes.friendly_name) || '')).toLowerCase();
+    return /person|people/.test(s) ? 'Person' : /vehicle|car\b/.test(s) ? 'Vehicle' : /animal|pet/.test(s) ? 'Animal' :
+      /package/.test(s) ? 'Package' : /doorbell|ring/.test(s) ? 'Doorbell' : 'Motion';
+  }
+  function cameraLabel(client, id) {
+    var S = window.hkStrategy;
+    return S && S.cameraParts ? S.cameraParts(client, id).name : id;
+  }
   // Current ambient readings, shared by the summary and the popup pills.
   // A thermostat's setpoint is deliberately never a reading source.
   function climateReading(client, id, kind) {
@@ -460,7 +524,9 @@
                // `motion`: the Home app's diamond with trails, drawn for this set
                // (not a public SF Symbol); a tile's motion sensor is `motion-sensor`
                doors: 'door-closed', locks: 'lock', garage: 'garage', motion: 'motion',
-               occupancy: 'walk', leaks: 'water', vacuums: 'robot-vacuum', vacuum_battery: 'battery', timers: 'timer-sand' };
+               occupancy: 'walk', leaks: 'water', vacuums: 'robot-vacuum', vacuum_battery: 'battery', timers: 'timer-sand',
+               laundry: 'washing-machine',
+               cameras: 'video', detections: 'motion' };
   var ICON_ON = { lights: 'lightbulb-on', blinds: 'blinds-horizontal', windows: 'window-open-variant', doors: 'door-open',
                   locks: 'lock-open-variant', garage: 'garage-open', leaks: 'water-alert' };
   function icon(it) {
@@ -705,6 +771,10 @@
       _itemsFor(h) { return pageItems(h, this._page(), this._opts()); }
       _open(it) {
         var D = window.hkDetail, self = this;
+        // the latest detection is its camera's: that camera's sheet, live
+        if (it.kind === 'detections') { if (it.ids[0]) window.hkShell.moreInfo(it.ids[0], this); return; }
+        // the machines are the laundry sheet's (hk-sheet-laundry.js), not a list of entities
+        if (it.kind === 'laundry') { if (window.hkLaundry) window.hkLaundry.open(it.machine, this.client); return; }
         if (D && D.openGroup && !(it.kind === 'security' && it.ids.length === 1)) {
           D.openGroup(it.title, it.ids, { icon: icon(it), kind: it.kind,
             row: this._opts(), resolve: function (h) {
@@ -731,7 +801,8 @@
       'A category page\'s status row -- the lights, the doors and windows, the water, the security -- as the Climate page has. Tap to see the accessories.',
       [{ name: 'page', required: true, selector: { select: { mode: 'dropdown', options: [
           { value: 'lights', label: 'Lights' }, { value: 'doors_windows', label: 'Doors & Windows' },
-          { value: 'water', label: 'Water' }, { value: 'security', label: 'Security' }, { value: 'climate', label: 'Climate' }] } } },
+          { value: 'water', label: 'Water' }, { value: 'security', label: 'Security' }, { value: 'climate', label: 'Climate' },
+          { value: 'laundry', label: 'Laundry' }] } } },
        { name: 'items', selector: { select: { multiple: true, mode: 'list', options: KINDS.map(function (k) {
           return { value: k, label: LABEL[k] };
         }) } }, helper: 'Leave empty to follow HK Settings → Status Rows.' }].concat(EXCLUDES),

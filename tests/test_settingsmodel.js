@@ -150,6 +150,13 @@ ok('the Power page can be placed like the others (its row had no pop-up)',
    M.placeOf({}, PW[2], PW) === 'list' &&
    eq(M.placeSet({}, PW, 'power', 'off'), { menu_top: [], categories: ['security', 'energy'] }) &&
    eq(M.placeSet({}, PW, 'power', 'top'), { menu_top: ['power'], categories: [] }));
+// (the Timeline, 2026-11-29: its row had no pop-up either -- with Categories chosen it could never be in the menu)
+var TL = M.menuItems(['security', 'laundry', 'timeline', 'rooms'], {});
+ok('the Timeline and Laundry can be placed like the others',
+   TL.map(function (x) { return x.path; }).join() === 'security,laundry,timeline' &&
+   M.placeOf({ categories: ['security'] }, TL[2], TL) === 'off' &&
+   eq(M.placeSet({ categories: ['security'] }, TL, 'timeline', 'list'), { menu_top: [], categories: ['security', 'timeline'] }) &&
+   eq(M.placeSet({ categories: ['security'] }, TL, 'laundry', 'list'), { menu_top: [], categories: ['security', 'laundry'] }));
 ok('Phones\' button style labels', M.phoneStyleLabel('chip_scroll') === 'Chip, Then Tab' && M.phoneStyleLabel(undefined) === 'Chip');
 
 // ------------------------------------------------------------ rooms
@@ -289,6 +296,9 @@ ok('it opens on the size the screen is used at: a car\'s browser -> Car',
 ok('...a wall tablet (its own user, WallPanel, back to Home when idle) -> Tablet Landscape',
    M.previewDefault({ tablet_user: 'u' }) === 'landscape' && M.previewDefault({ screensaver: true }) === 'landscape' &&
    M.previewDefault({ idle_return: true }) === 'landscape');
+ok('an upright screen (its Home Grid taller than wide) previews upright, a wall tablet or not',
+   M.previewDefault({ screensaver: true, home_grid: { frame: [1080, 1920] } }) === 'portrait' &&
+   M.previewDefault({ screensaver: true, home_grid: { frame: [1280, 800] } }) === 'landscape');
 ok('...anything else -> Desktop', M.previewDefault({ menu: 'open' }) === 'desktop' && M.previewDefault(null) === 'desktop');
 var f = M.previewFit(410, 560, { w: 1280, h: 800 });
 ok('landscape: as wide as the column, height to match',
@@ -851,8 +861,17 @@ ok('...every mode says what it costs', M.BLUR_MODES.every(function (m) { return 
 })();
 // ------------------------------------------------------------ the side pane (2026-10-30)
 (function () {
-  ok('Side Pane: thirteen kinds, four sizes, eight at most', M.PANE_KINDS.length === 13 && M.PANE_SIZES.length === 4 && M.PANE_MAX === 8 &&
-     eq(M.PANE_GROUPS, ['side', 'width', 'dashboard', 'saver', 'doorbell', 'headings', 'saver_headings', 'dim']));
+  ok('Side Pane: fourteen kinds, four sizes, eight at most', M.PANE_KINDS.length === 14 && M.PANE_SIZES.length === 4 && M.PANE_MAX === 8 &&
+     eq(M.PANE_GROUPS, ['side', 'width', 'dashboard', 'saver', 'doorbell', 'headings', 'saver_headings', 'dim', 'band']));
+  // AN UPRIGHT SCREEN'S BAND (2026-11-28): at the bottom unless set to the top; a TV may come twice, by its set
+  ok('...the band at the bottom or the top, Bottom by default', eq(M.PANE_BANDS, [['bottom', 'Bottom'], ['top', 'Top']]) && M.paneOf({}, null).band === 'bottom' &&
+     M.paneOf({ band: 'top' }, null).band === 'top' && eq(M.paneSet(M.paneOf({}, null), 'band', 'top', false), { 'side_pane.band': 'top' }));
+  ok('...a TV may be added again', M.secsMore({ show: 'home', sections: [{ kind: 'tv' }] }).some(function (k) { return k[0] === 'tv'; }));
+  // A SLOT THAT SWITCHES (2026-11-28): its row says what it switches to, and its Switch To is kept as saved
+  var sw = { kind: 'now_playing', swap: [{ kind: 'camera', show: { entity: 'binary_sensor.m', op: 'is', value: 'on' } }, { kind: 'timers' }] };
+  ok('...a slot\'s row says what it switches to', M.secSays(sw) === 'More · Switches to Camera and Timers', M.secSays(sw));
+  ok('...its Switch To set and taken away whole', eq(M.secSet({ show: 'home', sections: [{ kind: 'now_playing' }] }, 0, 'swap', sw.swap).sections[0], sw) &&
+     eq(M.secSet({ show: 'home', sections: [sw] }, 0, 'swap', null).sections[0], { kind: 'now_playing' }));
   // SECTION HEADINGS, each pane its own (2026-11-23): the screensaver's a group of its own, on unless set
   var hp = M.paneOf({ headings: false }, null);
   ok('Section Headings: the Dashboard\'s and the screensaver\'s apart, the screensaver\'s on by default', hp.headings === false && hp.saver_headings === true &&

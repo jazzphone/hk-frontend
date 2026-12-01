@@ -87,6 +87,13 @@ speaker:
     - **Update**: what is playing moves to exactly the ticked rooms (rooms
       join, rooms stop, or it moves altogether).
 
+    Music that isn’t Music Assistant’s (a HomeView playing from its own
+    Music app, or AirPlay from an iPhone) says where it comes from under the
+    song: “Music on Living Room HomeView”, “AirPlay from Living Room
+    HomeView” on the rooms it sends to, or “AirPlay”. Music Assistant can’t
+    send that music to other rooms, so Update only lets rooms go there; add
+    rooms from the sending device’s own AirPlay menu.
+
     **Reset** puts the ticks back on where it plays, and **Stop** stops it.
     The line above the buttons says what each will do, including a room
     that has to stop something else first. **Volume** has a slider for each room, and
@@ -351,6 +358,7 @@ the item is actually playing.
 | `player` | yes | A room. |
 | `media_content_id` | yes | A library URI, for example `library://album/42`. |
 | `media_content_type` | yes | The media type, for example `album`, `playlist`, `track` or `radio`. |
+| `rooms` | no | A pick on several rooms: all of them, `player` among them. The item plays on `player` first and the other rooms join it once it plays. It is one request that claims every room when it starts, so a Stop, a play or a move for one of them that comes later keeps that room out; the answer names the rooms it left (`left`) and says why (`message`). |
 
 ```yaml
 action: hk_frontend.music_play_media

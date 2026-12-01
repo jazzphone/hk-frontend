@@ -216,10 +216,13 @@
       ['Vacuums Header', 'page/vacuums', 'headers.vacuums', 'header cleaning by day last runs mission counters successful failed canceled'],
       ['Vacuums Status Row', 'page/vacuums/status', 'status_rows.vacuums', 'vacuums cleaning docked battery'],
       ['Timers Status Row', 'page/timers/status', 'status_rows.timers', 'timers running'],
+      ['Laundry Header', 'page/laundry', 'headers.laundry', 'header this load this week last loads washer dryer history'],
+      ['Laundry Status Row', 'page/laundry/status', 'status_rows.laundry', 'laundry washer dryer machines drying done'],
       ['Security Header', 'page/security', 'headers.security', 'header your home house labels front door back door garage activity device care battery'],
       ['Music Browse Categories', 'features/music/categories', 'browse.hide', 'artists albums songs playlists radio podcasts audiobooks'],
       ['Discover Rows', 'features/music/discover', 'browse.discover', 'recently played favorites most played'],
       ['Browse Page', 'page/music', 'look.browse_view', 'music browse view'],
+      ['Music Player', 'page/music', 'look.music_player', 'music player compact full upright portrait'],
       ['Back to Home After (All Tablets)', 'house/tablets/all', 'tablets.idle_time', 'wall tablet idle seconds return to home when idle timeout never'],
       ['All Tablets', 'house/tablets', 'tablets:all', 'wall tablet every all tablets defaults idle alerts restart reload'],
       ['Add Tablet', 'house/tablets/add', 'tablet:add', 'wall tablet add new kiosk satellite fully kiosk wallpanel browser'],
@@ -366,7 +369,7 @@
       ['favorites', 'Favorites', ['favorites'], false],
       ['header', 'Header', ['phone_header', 'kiosk', 'kiosk_header', 'kiosk_sidebar', 'kiosk_admins', 'kiosk_engine', 'kiosk_options'], true],
       // the pages, Home among them, and where each sits in the menu (set on Pages)
-      ['pages', 'Pages', ['pages', 'custom_pages', 'only_pages', 'home_page', 'home_view', 'menu_top', 'categories', 'headers', 'pages_screen'], true],
+      ['pages', 'Pages', ['pages', 'custom_pages', 'only_pages', 'home_page', 'home_view', 'menu_top', 'categories', 'headers', 'pages_screen', 'homeview_pages'], true],
       ['look', 'Appearance', ['flat', 'flat_theme', 'glass', 'frost', 'frost_tint', 'motion', 'blur', 'tint', 'well', 'tile_style', 'tile_icons', 'bright_pages', 'bars_blur',
         'text_glow', 'sky',
         'sky_animations',
@@ -520,6 +523,9 @@
     function previewDefault(b) {
       if (!b) return 'desktop';
       if (b.car) return 'car';
+      // (an upright screen -- its Home Grid taller than wide, Tablet, Portrait -- previewed upright, 2026-11-28)
+      var fr = b.home_grid && b.home_grid.frame;
+      if (fr && fr[1] > fr[0]) return 'portrait';
       if (b.tablet_user || b.screensaver || b.idle_return) return 'landscape';
       return 'desktop';
     }

@@ -188,7 +188,7 @@
     // the pages to list (page kinds, `rooms`, custom page addresses);
     // `custom`: address -> title.
     var SKY_OWN = { cameras: 1, live_tv: 1, security: 1, doors_windows: 1, climate: 1, lights: 1, timers: 1, calendar: 1,
-                    vacuums: 1, music: 1, water: 1, energy: 1 };
+                    vacuums: 1, laundry: 1, music: 1, water: 1, energy: 1 };
     function skyPageRows(keys, custom) {
       return keys.filter(function (k) { return k !== 'browse'; }).map(function (k) {
         var isCustom = custom && custom[k] !== undefined;
@@ -261,10 +261,13 @@
     //   [{path, top: its own default, auto: listed when automatic}]
     var MENU_PATHS = { weather: 'weather', calendar: 'calendar', cameras: 'cameras', live_tv: 'live-tv', security: 'security',
                        doors_windows: 'doors-windows', climate: 'climate', lights: 'lights', timers: 'timers',
-                       vacuums: 'vacuums', music: 'playmusic', water: 'water', energy: 'energy',
+                       vacuums: 'vacuums', laundry: 'laundry', music: 'playmusic', water: 'water', energy: 'energy',
                        // (the Power page, 2026-10-14: missing here, its row had no
                        // place in the menu to pick -- hk-menu.js PAGE_PATHS has it)
-                       power: 'power' };
+                       power: 'power',
+                       // (the Timeline, 2026-11-29, the owner: "Timeline doesn't have the options at all" -- the same: a page
+                       // the menu lists, its row with no place to pick, so a screen with Categories chosen never had it)
+                       timeline: 'timeline' };
     var MENU_TOPS = { weather: 1, cameras: 1, live_tv: 1 };
     var MENU_FIXED = { rooms: 'Under Rooms' };
     var MENU_PLACES = [['top', 'Top of Menu'], ['list', 'Categories'], ['off', 'Not in Menu']];
@@ -599,7 +602,7 @@
     // THE PAGES SCREEN (docs/phase11/HOMEVIEW-LOOK.md, Phase J; settings.py
     // PAGES_SCREEN_*): All Screens' every field; a screen's only the fields it
     // sets (b.pages_screen, null: Same as All Screens), each resolved on its own
-    var PAGES_SCREEN_DEFAULTS = { show: 'off', icons: 'menu', rooms: 'folder', widgets: [], pill: 'auto', clock: 'off', opens: 'home' };
+    var PAGES_SCREEN_DEFAULTS = { show: 'off', icons: 'menu', rooms: 'folder', widgets: [], pill: 'auto', clock: 'off' };
     var PAGES_SCREEN_SHOW = [['off', 'Off'], ['on', 'On']];
     var PAGES_SCREEN_ROOMS = [['folder', 'A Rooms Folder'], ['each', 'Each Room Its Own Icon'], ['none', 'None']];
     var PAGES_SCREEN_PILL = [['auto', 'When There\u2019s No Tab Bar'], ['on', 'Always'], ['off', 'Never']];

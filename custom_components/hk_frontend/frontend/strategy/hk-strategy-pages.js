@@ -10,7 +10,7 @@
     var accIcon = K.accIcon, accName = K.accName, accOf = K.accOf, added = K.added, areaName = K.areaName,
         areaOf = K.areaOf, COL2 = K.COL2, column = K.column, dashSeg = K.dashSeg, dc = K.dc, FAV_PX = K.FAV_PX,
         firstOf = K.firstOf, friendly = K.friendly, fullName = K.fullName, heading = K.heading, hidden = K.hidden,
-        houseCameras = K.houseCameras, listOf = K.listOf, membersOf = K.membersOf, named = K.named, nameOf = K.nameOf,
+        houseCameras = K.houseCameras, cameraParts = K.cameraParts, listOf = K.listOf, membersOf = K.membersOf, named = K.named, nameOf = K.nameOf,
         pillGrid = K.pillGrid, placed = K.placed, PR = K.PR, rooms = K.rooms, section = K.section,
         setting = K.setting, shortName = K.shortName, shown = K.shown, sibling = K.sibling,
         siblingLike = K.siblingLike, sized = K.sized, tileFor = K.tileFor, titleBar = K.titleBar, TL = K.TL;
@@ -136,6 +136,7 @@
     function pageMembers(client, page, o) {
       o = o || {};
       if (page === 'climate') return climateMembers(client, o);
+      if (page === 'cameras') return cameraMembers(client, o);
       var G = setting('generated') || {}, row = (setting('status_rows') || {})[page] || {};
       var opts = {};
       ['exclude_entities', 'exclude_devices', 'exclude_areas'].forEach(function (k) {
@@ -153,6 +154,18 @@
                motion: inv.motion || [], occupancy: inv.occupancy || [], valves: inv.valves || [],
                vacuums: inv.vacuums || [], timers: inv.timers || [],
                security: alarm ? [alarm] : [] };
+    }
+    // THE CAMERAS PAGE'S ROW: the page's own cameras (the screen's, else the house's, as the page has them), and what
+    // their devices detect -- each sensor with its camera, so the row's latest detection opens that camera
+    function cameraMembers(client, o) {
+      var b = boardOf() || {}, opts = Object.assign({}, o, { board: b });
+      var cams = listOf(b, 'cameras').length ? listOf(b, 'cameras').filter(function (id) { return client.states[id] && !hidden(client, opts, id); })
+                                             : houseCameras(client, opts);
+      var detections = [], cameraOf = {};
+      cams.forEach(function (id) {
+        cameraParts(client, id).motion.forEach(function (k) { if (!(k in cameraOf)) { cameraOf[k] = id; detections.push(k); } });
+      });
+      return { cameras: cams, detections: detections, camera_of: cameraOf };
     }
     // THE PAGE HEADERS (hk-headers.js; hk_house/docs/PLAN-2026-10-15-page-headers.md):
     // the cards between a page's status row and its accessories, on the Energy
@@ -598,6 +611,29 @@
         out.push(view({ title: 'Vacuums', icon: 'mdi:robot-vacuum', path: 'vacuums', subview: true, sky_variant: 'vacuums',
           background: '#170f14', cards: vpage }));
       }
+      // THE LAUNDRY PAGE (phase 37, 2026-11-29, docs/phase37/PLAN.md): the status row; each machine's row on Energy's columns -- the machine's plate
+      // with its Power key, beside it its Controls while it runs or its Next Load while it waits (one machine: a washer-dryer, or a house with
+      // one); two or more machines are one plate each with their keys inside, Next Load under the one that is ready -- the cards draw every
+      // state themselves, so a machine that finishes rebuilds nothing; then This Load (while one runs), This Week and Last Loads. Built only
+      // where the house has a machine (hkLaundry: Accessories -> Laundry's list, else found).
+      var machines = window.hkLaundry ? window.hkLaundry.machines(client) : [];
+      if (machines.length) {
+        var lpage = [titleBar('Laundry'), pageRow('laundry', opts)];
+        var LH = '262px';
+        lpage.push(headerGrid([machines.length === 1
+          ? { type: 'custom:hk-laundry-machine-card', machine: machines[0].id, layout: 'row', height: '332px', view_layout: SPAN_ALL }
+          : { type: 'custom:hk-laundry-machine-card', machines: machines.map(function (m) { return m.id; }), layout: 'compact', view_layout: SPAN_ALL }]));
+        if (headerOn('laundry')) {
+          // (This Load draws nothing, and its cell goes, while no machine runs: the week takes two columns then, as the vacuums' does)
+          var lids = machines.map(function (m) { return m.id; });
+          lpage.push(headerGrid([
+            { type: 'custom:hk-laundry-load-card', machines: lids, height: LH },
+            { type: 'custom:hk-laundry-week-card', machines: lids, height: LH },
+            { type: 'custom:hk-laundry-last-card', machines: lids, height: LH, rows: 3 }]));
+        }
+        out.push(view({ title: 'Laundry', icon: 'mdi:washing-machine', path: 'laundry', subview: true, sky_variant: 'laundry',
+          background: '#0d1424', cards: lpage }));
+      }
       return out;
     }
 
@@ -685,7 +721,8 @@
     // THE CAMERA STRIP: its measured structure and numbers
     // (one live tile, the rest stills, in a mosaic that scrolls), inside the
     // per-dashboard wrapper that sets the nesting depth the rows align by.
-    function cameraStrip(client, opts, b, page) {
+    // (`stills`: no live tile -- the upright Security page's row, under its keypad, 2026-11-29)
+    function cameraStrip(client, opts, b, page, stills) {
       if (b.camera_strip === false) return null;
       var ids = listOf(b, 'cameras').length ? listOf(b, 'cameras').filter(function (id) { return client.states[id]; })
                                             : houseCameras(client, opts);
@@ -701,7 +738,7 @@
           cards: [{ type: 'custom:hk-row-card', card_width: 'fit-content', pad_top: '14px', pad_bottom: '30px',
                     pad_left: '22px', pad_right: '22px', cards: [{
                       type: 'custom:hk-camera-mosaic-card', height: 195, seam: 2, snapshot_cap: '480x270',
-                      max_upscale: 1.2, show_age: true,
+                      max_upscale: 1.2, show_age: true, stills_only: !!stills,
                       cameras: ids.map(function (id) { return { entity: id, name: fullName(client, id) }; }) }] }] },
           // ...and the strip's closing 22 px: 30 px to the scenes with the gap.
           { type: 'custom:hk-spacer-card', height: '22px' }] }] };
@@ -799,7 +836,7 @@
 
     // what the shell and the later parts use of this one
     K.boardOf = boardOf; K.cameraStrip = cameraStrip; K.categoryPages = categoryPages; K.catPlace = catPlace;
-    K.climateMembers = climateMembers; K.contactGlyphs = contactGlyphs; K.favorites = favorites;
+    K.climateMembers = climateMembers; K.contactGlyphs = contactGlyphs; K.contactTile = contactTile; K.favorites = favorites;
     K.gridReady = gridReady; K.guarded = guarded; K.HEADER_H = HEADER_H; K.headerGrid = headerGrid;
     K.headerOn = headerOn; K.headerOpts = headerOpts; K.homeGridView = homeGridView; K.inventory = inventory;
     K.musicConfigured = musicConfigured; K.ownOrder = ownOrder; K.pageMembers = pageMembers; K.pageRow = pageRow;

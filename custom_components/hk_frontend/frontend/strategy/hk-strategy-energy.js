@@ -12,13 +12,16 @@
 
     // Pages follows Home and reads its icons, rooms and widgets live.
     // It wears Home's sky and uses /pages-screen when /pages is already taken.
-    // Opens On: Pages Screen marks it `opens`: the view host lands there (hk-view-host.js land()).
+    // HOME STYLE: LAUNCHER (2026-11-25, the owner, for an Apple HomeView: "We probably should call it Launcher"): it is
+    // there whatever Pages Screen says, marked `opens`, the screen's only Home (hk-view-host.js land(), hk-pageswipe.js
+    // noHome, hk-layout-grid.js's Home Pill on its pages).
     function pagesScreen(list, b) {
       var HS = window.hkSettings, home = list[0], ps = HS && HS.pagesScreen ? HS.pagesScreen(b) : null;
-      if (!home || !ps || ps.show !== 'on') return;
+      var launcher = !!(b && b.home_style === 'launcher');
+      if (!home || !ps || (ps.show !== 'on' && !launcher)) return;
       var path = list.some(function (v) { return v && v.path === 'pages'; }) ? 'pages-screen' : 'pages';
       var v = { type: 'custom:hk-grid-view', title: 'Pages', path: path, subview: true, icon: 'mdi:view-grid',
-                pages_screen: true, opens: ps.opens === 'pages', background: home.background || '#05070e',
+                pages_screen: true, opens: launcher, background: home.background || '#05070e',
                 layout: { 'grid-template-columns': 'minmax(0, 1fr)', margin: '0px', padding: '0px' },
                 cards: [{ type: 'custom:hk-pages-screen-card', glass: false }] };
       // Pages is inserted after the ordinary views received their docked player.
@@ -82,7 +85,7 @@
     // own sky.
     var SKY_PAGE = { weather: 'weather', calendar: 'calendar', cameras: 'cameras', 'live-tv': 'live_tv',
                      security: 'security', 'doors-windows': 'doors_windows', climate: 'climate', lights: 'lights',
-                     timers: 'timers', vacuums: 'vacuums', playmusic: 'music', 'music-browse': 'music', water: 'water',
+                     timers: 'timers', vacuums: 'vacuums', laundry: 'laundry', playmusic: 'music', 'music-browse': 'music', water: 'water',
                      energy: 'energy', power: 'power', timeline: 'timeline' };
     function skyPages(list) {
       var custom = {};
@@ -257,10 +260,11 @@
         grid.cards.push(c);
       });
       // NOTHING TO DRAW YET (no meter, no device): where to start, below
-      var T = P.total || {};
+      var T = P.total || {}, withTabs = false;
       if (T.stat || T.power || (P.sections || []).length) {
         body.push({ type: 'custom:hk-energy-period-card' });
         body.push(grid);
+        withTabs = true;
       }
       // TRACKING: the meters and runtimes a house chose to follow (HK Settings
       // -> Energy -> Tracking; the plan's own daily bars), one card of rows that
@@ -319,6 +323,9 @@
         body.push({ type: 'custom:hk-frame-card', card: { type: 'energy-devices-detail-graph' }, margin: '0px 0px 12px 0px' });
         body.push({ type: 'custom:hk-frame-card', card: { type: 'energy-devices-graph' } });
       }
+      // THE TABS AGAIN, LAST (2026-11-29, the owner: "read at the top, touch at the bottom"): on a screen held upright they are
+      // this second card, a bar above the tab bar; on any other it draws nothing (hk-energy-page.js)
+      if (withTabs) body.push({ type: 'custom:hk-energy-period-card', part: 'bar' });
       if (!body.length) {
         body.push({ type: 'markdown', content: 'Nothing to show yet: add devices in Home Assistant’s Energy settings, ' +
           'or on ' + window.hkShell.settingsPlace('Pages → Energy') + '.' });

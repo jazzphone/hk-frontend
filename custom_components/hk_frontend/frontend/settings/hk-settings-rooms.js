@@ -233,6 +233,11 @@
         // THE MUSIC FEATURE'S OWN SETTINGS first (hk-settings-features.js)
         F.musicTop(this, c);
         var cats = (this.data.choices || {}).browse_categories || [];
+        // THE PLAYER, HELD UPRIGHT (2026-11-29, the owner: "I also like the compact dock to be an option"; hk-music.js _upMode)
+        c.appendChild(K.group({ header: 'Player', footer: 'On a screen held upright, the player sits at the foot of the Music page, over the search. ' +
+            'Full shows the cover large, or beside Up Next when songs are queued. Compact is one row, leaving Browse more room.' }, [
+          K.seg({ label: 'Player', sk: 'look.music_player', value: look.music_player === 'compact' ? 'compact' : 'full',
+                  options: [['full', 'Full'], ['compact', 'Compact']], onChange: function (v) { self.setH({ 'look.music_player': v }); } })]));
         c.appendChild(K.group({ header: 'Browse', footer: 'The Browse side of every screen’s Music page. A page whose YAML lists its own keeps them.' }, [
           K.nav({ label: 'Categories', value: (cats.length - (browse.hide || []).length) + ' of ' + cats.length + ' Shown', href: '#/features/music/categories', sk: 'browse.hide' }),
           K.nav({ label: 'Discover Rows', value: (browse.discover || []).length ? String(browse.discover.length) : 'None', href: '#/features/music/discover', sk: 'browse.discover' })]));
@@ -551,7 +556,8 @@
         // RED AND ALONE: Sign Out This Tablet… (the host's) and Remove Tablet…
         var danger = X.rows.danger.slice();
         danger.push(K.button({ label: 'Remove Tablet…', destructive: true, fk: 't:remove', onClick: function () {
-          K.confirm(self.shadowRoot, { title: 'Remove ' + t.name + '?', message: 'Its idle, screensaver and Sleep Screen settings and its own entities go. Its screen and its kiosk app stay.',
+          K.confirm(self.shadowRoot, { title: 'Remove ' + t.name + '?', message: 'Its idle, screensaver and Sleep Screen settings and its own entities go. Its screen and its kiosk app stay.' +
+                                       (X.removeNote ? ' ' + X.removeNote : ''),
                                        ok: 'Remove', destructive: true }).then(function (yes) {
             if (!yes) return;
             self.ws({ type: DOMAIN + '/tablet/remove', tablet: tid }).then(function (ok) {

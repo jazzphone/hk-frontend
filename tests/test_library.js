@@ -206,6 +206,23 @@ ok('no extra heading over the categories', body.indexOf('cats'), -1);
 ok('no shelves yet -> grid alone', painted(true, null).join('|'), 'grid cats');
 ok('all shelves empty -> grid alone',
    painted(true, [{ title: 'x', items: [] }]).join('|'), 'grid cats');
+// THE MUSIC PAGE (layout: music, 2026-11-30, the owner: "the Library buttons ... above the playlists ... I don't like them
+// at the bottom"): the Library heading and its buttons, then Your Playlists, then the shelves
+(function () {
+  var c = card('Kitchen');
+  c._config.layout = 'music';
+  c._e = { body: document.createElement('div') };
+  c._crumb = function () {}; c._peekSoon = function () {};
+  c.setAttribute = function () {}; c.removeAttribute = function () {}; c.dispatchEvent = function () {};
+  c._tile = function (n) { var d = document.createElement('div'); d.className = 'it'; d.textContent = n.title || n.name || ''; return d; };
+  c._ctx = { top: null, atRoot: true, mode: 'browse' };
+  c._items = [{ title: 'Artists', media_content_id: 'artists' }];
+  c._shown = 60; c._shelves = SH;
+  var yp = document.createElement('div'); yp.className = 'sec yp'; c.rootExtra = yp;
+  c._paint();
+  ok('the Music page: Library first, then Your Playlists, then the shelves',
+     c._e.body.children.map(function (x) { return x.className; }).join('|'), 'libh|grid cats|sec yp|shelves');
+})();
 // Inside a category there are no shelves at all: there you asked a question,
 // and suggestions are noise.
 ok('not at the root -> no shelves', painted(false, SH).join('|'), 'grid');
@@ -686,6 +703,9 @@ ok('  ...TARGETED AT THE SELECTED SPEAKER',
    c._calls[0][2].player, 'media_player.kitchen_homepod_ma');
 ok('  ...carrying the id', c._calls[0][2].media_content_id, 'apple_music://track/1');
 ok('  ...and the type', c._calls[0][2].media_content_type, 'music');
+// (2026-11-26) one speaker, one request: a card's track names no other rooms (a pick on several rooms sends `rooms`, and
+// the engine brings them in once the item plays: hk-music.js _playNode)
+ok('  ...for that speaker alone: no other rooms named', c._calls[0][2].rooms, undefined);
 
 // Change the selection and the SAME track goes somewhere else, with no other
 // state touched -- that is the property an iframe cannot have.
@@ -1072,7 +1092,7 @@ c = card('Kitchen');
 c._paint = function () {};
 c._callResp = function () { return Promise.resolve({ ok: false, error: 'x' }); };
 c._play({ title: 'Thing', media_content_id: 'x://track/1', media_content_type: 'music' });
-ok('says it is starting first, and where', c._toast, 'Playing Thing on Kitchen');
+ok('says it is starting first, and where', c._toast, 'Starting Thing on Kitchen\u2026');
 drain();
 ok('  ...then says it did not', c._toast, 'Could not play Thing');
 // The integration ran it and it never STARTED: a refusal answer, not an error.

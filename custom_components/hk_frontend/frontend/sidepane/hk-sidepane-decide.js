@@ -16,10 +16,10 @@
       timers: ['Timers', 'mdi:timer-outline', '#ff9500'], energy: ['Energy', 'mdi:lightning-bolt', '#34c759'],
       climate: ['Climate', 'mdi:thermostat', '#007aff'], people: ['Who’s Home', 'mdi:account', '#5856d6'],
       todo: ['To-do', 'mdi:clipboard-check', '#ff9500'], notifications: ['Notifications', 'mdi:bell', '#ff3b30'],
-      status: ['Status', 'mdi:card-text-outline', '#5ac8fa']
+      status: ['Status', 'mdi:card-text-outline', '#5ac8fa'], tv: ['TV', 'mdi:television', '#8e8e93']
     };
     var ORDER = ['clock', 'weather', 'calendar', 'now_playing', 'security', 'camera', 'timers', 'energy', 'climate',
-                 'people', 'todo', 'notifications', 'status'];
+                 'people', 'todo', 'notifications', 'status', 'tv'];
     var SIZES = ['tiny', 'less', 'more', 'full'];
     var WIDTHS = { narrow: 360, standard: 400, wide: 480 };
     // the width the sections are drawn for: a pane's contents are laid out at
@@ -27,7 +27,10 @@
     var DRAWN_W = 400;
     // a band under the page on a tablet held upright, and on a narrower one
     // (the iPhone Duo open); a phone (hkCards.BP.phone) never
-    var BAND_H = 276, BAND_SMALL = 198, BAND_SMALL_W = 760, PHONE_W = 640;
+    // (the small band where the screen is narrow AND short -- the Duo, an iPad mini upright: a 720 x 1280 wall tablet has the
+    // height for the whole band, and in the small one its sections were drawn at 85 % and stepped down, Now Playing's Full a
+    // row -- 2026-11-29, the owner: "some side pane cards aren't showing fully at all sizes...they stay shrunken")
+    var BAND_H = 276, BAND_SMALL = 198, BAND_SMALL_W = 760, BAND_SMALL_H = 1200, PHONE_W = 640;
     // the page beside the pane keeps at least this, else no pane; and the most
     // a Home Grid may leave it (wider than this, it takes its Width instead)
     var PAGE_MIN = 560;
@@ -42,9 +45,36 @@
 
     // ---------------------------------------------------- the decisions (pure)
     // which sections show now: Always, and When There's Something while `has`
-    // says it has something -- a Status only ever while its rule holds
-    function shown(list, has) {
-      return (list || []).filter(function (s) { return s && KINDS[s.kind] && ((s.when !== 'active' && s.kind !== 'status') || !!has(s)); }).slice(0, MAX);
+    // says it has something -- a Status only ever while its rule holds.
+    // A SLOT THAT SWITCHES (2026-11-28, the owner: "maybe I want Now Playing for Music, but switch to a camera when there is
+    // motion"): `swapOf` (swapped, below) says what a section has turned into now, and that shows in its place -- its rule
+    // holds, so it shows whatever its own When says
+    function shown(list, has, swapOf) {
+      return (list || []).map(function (s) { var w = s && swapOf ? swapOf(s) : null; return w || s; })
+        .filter(function (s) { return s && KINDS[s.kind] && (s.swapped || (s.when !== 'active' && s.kind !== 'status') || !!has(s)); }).slice(0, MAX);
+    }
+    // ...WHAT A SLOT IS NOW: the first of its Switch To whose rule holds (an entity is / is not / above / below a value, as a
+    // Status's), or with no rule, while it has something; drawn at its own Size, else the slot's, in the slot's place, with
+    // the slot's When Tapped unless it has its own. null: none holds, the section itself
+    var ACTIVE = ['now_playing', 'timers', 'security', 'notifications', 'todo', 'calendar', 'climate', 'people', 'tv'];
+    function swapped(s, c, hasFn) {
+      var list = s && Array.isArray(s.swap) ? s.swap : null;
+      if (!list || !list.length) return null;
+      for (var i = 0; i < list.length; i++) {
+        var x = list[i];
+        if (!x || !KINDS[x.kind]) continue;
+        // (with no rule, only a kind that can have something or not: a Clock or a Camera with no rule never switches in)
+        var holds = x.show ? met(x.show, states(c)) && (x.kind !== 'status' || !!hasFn(c, x)) : ACTIVE.indexOf(x.kind) >= 0 && !!hasFn(c, x);
+        if (!holds) continue;
+        var out = {};
+        Object.keys(x).forEach(function (k) { out[k] = x[k]; });
+        if (!out.size && s.size) out.size = s.size;
+        if (s.place) out.place = s.place;
+        if (!out.tap && s.tap) out.tap = s.tap;
+        out.swapped = true; out.slot = i;
+        return out;
+      }
+      return null;
     }
     // THE FIT: `over(sizes, n)` says whether the first n sections at these sizes
     // (and, n short of all, the foot) are taller than the pane. Sizes step down
@@ -72,10 +102,11 @@
     // WHERE IT GOES on a screen W x H: { kind: 'side', w } | { kind: 'band', h }
     // | { kind: 'none' }. o: width (its Width), menu (a docked menu's width),
     // gridW (the width a Home Grid filling the height takes; Home only)
+    // (o.band: an upright screen's band at the screen's foot, or its top -- 'top', 2026-11-28)
     function place(W, H, o) {
       o = o || {};
       if (!(W >= PHONE_W)) return { kind: 'none' };
-      if (H > W) return { kind: 'band', h: W < BAND_SMALL_W ? BAND_SMALL : BAND_H };
+      if (H > W) return { kind: 'band', h: W < BAND_SMALL_W && H < BAND_SMALL_H ? BAND_SMALL : BAND_H, at: o.band === 'top' ? 'top' : 'bottom' };
       var room = W - (o.menu || 0), w = WIDTHS[o.width] || WIDTHS.standard;
       // ITS WIDTH, ALWAYS (2026-10-30; the owner: "I'm not sure the side pane
       // widths are working"): beside a Home Grid it once took whatever the grid
@@ -220,9 +251,24 @@
       var members = Array.isArray(ctx.members) && ctx.members.length > 1 ? ctx.members.slice() : [ctx.key];
       var vols = members.map(function (k) { return num(attr(all[k], 'volume_level')); }).filter(function (x) { return x !== null; });
       var vol = members.length > 1 ? (vols.length ? vols.reduce(function (n, x) { return n + x; }, 0) / vols.length : null) : num(a.volume_level);
-      return { key: ctx.key, members: members, rooms: window.hkNpStrip.rooms({ states: all }, ctx.key, members), playing: playing, title: ctx.title || a.media_title || '', artist: ctx.artist ||
-        a.media_artist || '',
+      // (music that isn't Music Assistant's: where it comes from after the artist -- hkMusic.contexts' `from`)
+      var m = { key: ctx.key, members: members, rooms: window.hkNpStrip.rooms({ states: all }, ctx.key, members), playing: playing,
+               title: ctx.title || a.media_title || '', artist: [ctx.artist || a.media_artist || '', ctx.from || ''].filter(Boolean).join(' \u00b7 '),
                pic: pic, at: dur ? Math.max(0, Math.min(1, t / dur)) : 0, left: dur ? Math.max(0, dur - t) : 0, vol: vol };
+      if (m.title) keepLast(m);
+      return m;
+    }
+    // WHAT PLAYED LAST (2026-11-28, the owner: "not playing should [show] the last played"): kept as it plays -- one record,
+    // hkMusic's (hk-base-music.js keepLast), which the Music page shows too -- and Now Playing draws it paused when nothing
+    // plays, its Play resuming it there
+    function keepLast(m) { var Mu = window.hkMusic; if (Mu && Mu.keepLast) Mu.keepLast(m); }
+    function musicLast(c) {
+      var Mu = window.hkMusic, last = Mu && Mu.lastPlayed ? Mu.lastPlayed() : null;
+      var all = states(c), st = last && all[last.key];
+      if (!st || !last.title) return null;
+      var members = Array.isArray(last.members) && last.members.length ? last.members : [last.key];
+      return { key: last.key, members: members, rooms: window.hkNpStrip.rooms({ states: all }, last.key, members), playing: false, last: true,
+               title: last.title, artist: last.artist || '', pic: last.pic || '', at: 0, left: 0, vol: null };   // (no volume for a song not playing: Play first)
     }
     // ...held a grace after it stops (All Screens -> Now Playing -> Hide After a Pause)
     function musicHas(c) {
@@ -282,8 +328,27 @@
         case 'climate': return domainIds(c, 'climate').some(function (id) { var x = attr(st[id], 'hvac_action'); return x === 'heating' || x === 'cooling'; });
         case 'people': return domainIds(c, 'person').some(function (id) { return (st[id] || {}).state === 'home'; });
         case 'status': return !!s.entity && !!st[s.entity] && met(s.show, st);
+        case 'tv': var T = window.hkTv, set = T && T.setFor ? tvSet(c, s) : null; return !!set && T.isOn(c, set.id);
         default: return true;
       }
+    }
+
+    // A TV SECTION'S SET (hk-tv.js): the one it names, by its TV or its player; else the wall tablet's room's, else the first
+    // ON A PAGE NARROWED TO WHAT ITS CARDS READ (web/home.js) a screen with no TV block holds no TV's state, and hk-tv.js
+    // finds its sets among the states: none. Then the house's media players are read once by name, from the registry
+    // (domainIds) -- each read asks for its state -- and the sets are there at the next draw
+    var tvAsked = false;
+    function tvSet(c, s) {
+      var T = window.hkTv;
+      if (!T || !T.setFor || !c) return null;
+      var got = null;
+      try { got = (s && s.entity ? T.setFor(c, s.entity) : null) || T.setFor(c, 'tablet_room') || T.setFor(c, null); } catch (e) { got = null; }
+      if (!got && !tvAsked) {
+        tvAsked = true;
+        var st = states(c);
+        domainIds(c, 'media_player').forEach(function (id) { void st[id]; });
+      }
+      return got;
     }
 
     // A STATUS'S RULE (2026-11-06; the Screensaver's Shows When, hk-saverlayout.js met(), which this file can't wait
@@ -373,7 +438,9 @@
     function allDay(e) { return !!e.allDay; }
     function calComing() {
       var now = Date.now();
-      return (CAL.evs || []).filter(function (e) { return evEnd(e).getTime() > now; })
+      // (the words kept off the main calendar, Settings -> Calendar's "Show On Main Calendar": the pane is a main calendar too)
+      var S = HS();
+      return (CAL.evs || []).filter(function (e) { return evEnd(e).getTime() > now && (!S || !S.onMain || S.onMain(e.title)); })
         .sort(function (a, b) { return evStart(a) - evStart(b); });
     }
     function calSoon() {
@@ -451,10 +518,10 @@
     K.dateShort = dateShort; K.deg = deg; K.domainIds = domainIds; K.DRAWN_W = DRAWN_W; K.energyToday = energyToday;
     K.esc = esc; K.evStart = evStart; K.FACE_COLORS = FACE_COLORS; K.fit = fit; K.has = has; K.hm = hm;
     K.houseNow = houseNow; K.HS = HS; K.icon = icon; K.inkGlyph = inkGlyph; K.KINDS = KINDS; K.kinds = kinds; K.L = L;
-    K.LOST = LOST; K.MAX = MAX; K.met = met; K.musicNow = musicNow; K.musicOf = musicOf; K.nameOf = nameOf;
+    K.LOST = LOST; K.MAX = MAX; K.met = met; K.musicNow = musicNow; K.musicOf = musicOf; K.musicLast = musicLast; K.nameOf = nameOf;
     K.NOTES = NOTES; K.notesOf = notesOf; K.nowTemp = nowTemp; K.num = num; K.openOf = openOf; K.ORDER = ORDER;
     K.pic = pic; K.place = place; K.saverList = saverList; K.setting = setting; K.shieldOf = shieldOf;
-    K.shown = shown; K.SIZES = SIZES; K.states = states; K.statusOf = statusOf; K.timersOf = timersOf; K.TODO = TODO;
+    K.shown = shown; K.swapped = swapped; K.tvSet = tvSet; K.SIZES = SIZES; K.states = states; K.statusOf = statusOf; K.timersOf = timersOf; K.TODO = TODO;
     K.todoAdd = todoAdd; K.todoCheck = todoCheck; K.todoOf = todoOf; K.wants = wants; K.WIDTHS = WIDTHS;
     K.wxGlyph = wxGlyph; K.wxIcon = wxIcon;
   };

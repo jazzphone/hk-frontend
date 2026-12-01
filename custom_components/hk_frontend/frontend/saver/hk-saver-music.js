@@ -109,7 +109,9 @@
       // (the speaker line's rooms: the player's, then the ones joined to it -- hk-np-strip.js rooms)
       return { idle: false, key: ctx.key, members: members, room: M.label ? M.label(ctx) : ctx.key, rooms: window.hkNpStrip.rooms(h, ctx.key, members),
                playing: st.state === 'playing',
-               title: ctx.title || a.media_title || '', artist: ctx.artist || a.media_artist || '', album: a.media_album_name || '',
+               // (music that isn't Music Assistant's: where it comes from in the album's place -- hkMusic.contexts' `from`)
+               title: ctx.title || a.media_title || '', artist: ctx.artist || a.media_artist || '', album: ctx.from || a.media_album_name || '',
+               from: ctx.from || '',
                pic: pic, dur: Number(a.media_duration) || 0, pos: Number(a.media_position) || 0,
                posAt: Date.parse(a.media_position_updated_at) || 0, vol: vol };
     }
@@ -543,7 +545,7 @@
       // Use the slide's available area, including the space a left or right pane
       // takes. A tablet beside a pane often needs the same stack as an upright
       // screen, with a scale suited to its shorter column.
-      var beside = hostEl.hasAttribute('pane') && !hostEl.hasAttribute('band');
+      var beside = hostEl.hasAttribute('pane') && !hostEl.hasAttribute('band') && !hostEl.hasAttribute('pdown');   // (pdown: the pane is a band under it)
       var narrow = H > W * (beside ? 0.74 : 1.05);
       var row = beside && (narrow || v.kind === 'dash') && W >= 620 && H >= 620, up = narrow && !row;
       var zs = Math.max(0.45, row ? Math.min(1.25, W / 780, H / 820) : up ? Math.min(W / 820, H / 1180) : Math.min(W / 1280, H / 800));
@@ -605,11 +607,18 @@
       // not fit goes, Up Next first, then the album, then the art smaller
       if (up) {
         body.style.removeProperty('--a');
+        // (a tablet, not a phone: the cover a little larger, and what is left over shared above and below the stack)
+        var tab = W >= 640;
+        if (tab) { body.style.setProperty('--a', 'min(84cqw,40cqh)'); hostEl.style.setProperty('--hk-mu-top', (room - area.top) + 'px'); }
         for (var u2 = 0; u2 <= 4; u2++) {
           v.el.setAttribute('tight', String(Math.min(2, u2)));
           if (u2 > 2) body.style.setProperty('--a', 'min(' + (84 - (u2 - 2) * 12) + 'cqw,' + (36 - (u2 - 2) * 7) + 'cqh)');
           if (col.getBoundingClientRect().bottom <= area.bottom - m) break;
         }
+        // (what is left under the buttons goes half above the cover: the stack centered between the corner and the foot,
+        // not hung from the corner with the room all under it)
+        var spare = area.bottom - m - col.getBoundingClientRect().bottom;
+        if (tab && spare > 8) hostEl.style.setProperty('--hk-mu-top', (room - area.top + Math.round(spare / 2)) + 'px');
         return;
       }
       body.style.removeProperty('--a');

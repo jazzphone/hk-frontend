@@ -451,6 +451,15 @@
         // under it only inside something -- at the first level Your
         // Playlists says where it plays)
         ':host([music]) .bar{flex:none;margin:0;padding:0 0 14px 0;display:flex;flex-direction:column-reverse;gap:12px}',
+        // HELD UPRIGHT (`foot`, the Music page's [up], 2026-11-29, the owner: "move them to the bottom"): the search and
+        // Plays on at the foot, where a hand reaches -- the trail over them, the line between -- inside the foot of the
+        // page's player (its plate's 24 px inset), and the rest of the player's room (--hk-lib-gap) kept between the list
+        // and them, so nothing scrolls under the player
+        ':host([music][foot]) [data-hk-role="body"]{order:1}',
+        ':host([music][foot]) .bar{order:2;flex-direction:column;padding:0 24px 24px;margin-top:var(--hk-lib-gap, 0px)}',
+        // (set into the player's plate: keys, as its own buttons are -- not the page's raised field, which vanished on it)
+        ':host([music][foot]) .srow .search,:host([music][foot]) .srow .route{background:' + window.hkCards.v('key') + ';box-shadow:none;border-color:transparent}',
+        ':host([music][foot]) .srow .route:active{background:' + window.hkCards.v('key-strong') + '}',
         ':host([music]) .search{height:50px;border-radius:25px}',
         ':host([music][atroot]) .crumb{display:none}',
         // (the trail and, at its end, where it plays: one row)
@@ -504,6 +513,8 @@
         '@media (max-width:' + window.hkCards.BP.phone + 'px){:host([music]) [data-hk-role="body"]{padding-left:12px;padding-right:12px;margin:0 -12px}}',
         // ...its Your Playlists (the page's rootExtra): the categories' tile
         '.yp{margin:0 0 22px 0}',
+        // (under the Library's buttons, the Music page's first section: the shelves' own 26 above it, 2026-11-30)
+        '.grid.cats+.yp{margin-top:26px}',
         // the heading, and on its right where they play: one pill, like a
         // speaker picker -- Plays on <rooms> >, a tap is Change
         // ONE GAP DOWN THE COLUMN: the search to Plays on, Plays on to the

@@ -7,12 +7,17 @@ art."
 An iPhone, a Mac or a HomeView AirPlaying to the HomePods is no Music Assistant group: Music Assistant sees each HomePod
 as a player of its own, playing an outside stream (its source ``com.apple.tvairplayd``), with no members.
 
-* ONE SESSION IS ONE THING PLAYING (``session_of``). Music Assistant names that stream
-  ``apple-device://<player>/<session>::STREAM``, and every HomePod in one AirPlay session has the same ``<session>``
-  (the HomeView's eight rooms, 2026-11-20). The pages fold the rooms of one session into one group (hkMusic.contexts
-  in hk-base-music.js, and the app's contexts), and Play / Pause goes to every room of it (``session_players``): an
-  explicit pause to each, or play to each, never a toggle each (one already paused would start). Their rooms can't be
-  changed from Mantel: the device sending decides them.
+* The add-on publishes the active AirPlay group advertised by each receiver as ``airplay_group_id``.
+  Mantel uses that group for room membership and Play/Pause. Track and item IDs are used for metadata.
+  Without an advertised group the selected player is the only command target.
+* MUSIC THAT ISN'T MUSIC ASSISTANT'S (``outside``, ``where_from``; 2026-11-25). A speaker playing its own app (a
+  HomeView's Music app: ``app_id`` ``com.apple.sonic.music``, its own ``apple-device://`` session) or AirPlay from a
+  device: Music Assistant can neither move it nor send it to other rooms (it streams only its own music), and joining
+  rooms to it in Music Assistant gave silent rooms shown as playing. So no room is added to it or moved from it
+  (``engine.check_transfer``; letting rooms go still works), rooms are added from the sending device's own AirPlay
+  menu, and the players say where it comes from: "Music on Living Room HomeView", or "AirPlay from Living Room
+  HomeView" on the rooms it sends to, or "AirPlay" from a device that is no speaker of the house (an iPhone).
+  hk-base-music.js reads the same rules for the pages (``hkMusic.contexts``' ``outside`` and ``from``).
 * ITS COVER (``StreamCovers``). Music Assistant asks each HomePod for the artwork, and a HomePod AirPlayed to by a
   HomeView has none ("Artwork not present in response", MA's log), so Music Assistant's picture of it is an address
   that answers 404. The song is looked up in Music Assistant's search instead (Apple Music, ~0.3 s), once per song:
@@ -38,35 +43,109 @@ START_KNOWN_AFTER = 10.0      # seconds after the host read Music Assistant whol
 LIVE = ("playing", "paused")
 
 
-def session_of(content_id: Any) -> str | None:
-    """The AirPlay session a speaker's stream belongs to (``media_content_id``), or None for anything else."""
+def stream_id(content_id: Any) -> str | None:
+    """An AirPlayed item's id, used for metadata and the progress clock."""
     m = SESSION.match(content_id) if isinstance(content_id, str) else None
     return m.group(1) if m else None
 
 
+def group_id(attributes: Mapping[str, Any]) -> str | None:
+    """The active group reported by the receiver, independent of its media item."""
+    gid = attributes.get("airplay_group_id")
+    return gid.strip().upper() or None if isinstance(gid, str) else None
+
+
+def _own_app(attributes: Mapping[str, Any]) -> bool:
+    """A speaker playing its own app, capable of being the source of the group."""
+    app = attributes.get("app_id")
+    return isinstance(app, str) and app not in ("", MA_APP, *RECEIVER_APPS)
+
+
 def session_players(house: House, rooms: Iterable[str], player: str) -> list[str]:
-    """``player`` and the rooms playing (or paused in) the same AirPlay session as it, ``player`` first; just
-    ``[player]`` when it plays no AirPlay stream."""
+    """The selected player and other live receivers advertising its AirPlay group."""
     st = house.state(player)
-    sid = session_of(st.attributes.get("media_content_id")) if st else None
-    if sid is None:
+    gid = group_id(st.attributes) if st is not None and st.state in LIVE else None
+    if gid is None:
         return [player]
     out = [player]
-    for r in rooms:
-        o = house.state(r)
-        if r not in out and o is not None and o.state in LIVE and session_of(o.attributes.get("media_content_id")) == sid:
-            out.append(r)
+    for room in rooms:
+        other = house.state(room)
+        if room not in out and other is not None and other.state in LIVE and group_id(other.attributes) == gid:
+            out.append(room)
     return out
 
 
 def play_pause(house: House, rooms: Iterable[str], player: str) -> tuple[str, str | list[str]]:
     """The now-playing Play / Pause as one ``media_player`` call (service, entity_id): ``media_play_pause`` on the
     player, or for an AirPlay session, pause while ``player`` plays, else play, on every room of it."""
-    players = session_players(house, rooms, player)
-    if len(players) == 1:
+    return toggle(house, session_players(house, rooms, player), player)
+
+
+def toggle(house: House, players: list[str], player: str) -> tuple[str, str | list[str]]:
+    """``play_pause`` for ``players`` already decided (a host that checked who the person may control): the session's
+    rooms, ``player`` among them. One player is the plain toggle."""
+    if len(players) < 2:
         return "media_play_pause", player
     st = house.state(player)
-    return ("media_pause" if st is not None and st.state == "playing" else "media_play"), players
+    return ("media_pause" if st is not None and st.state == "playing" else "media_play"), list(players)
+
+
+MA_APP = "music_assistant"                                   # Music Assistant's own stream
+RECEIVER_APPS = ("com.apple.TVAirPlay", "com.apple.tvairplayd")   # a speaker's AirPlay receiver: it is sent to
+
+
+def outside(attributes: Mapping[str, Any]) -> bool:
+    """The player plays music that isn't Music Assistant's: an AirPlay session (``apple-device://``), or an app
+    other than Music Assistant."""
+    if group_id(attributes) or stream_id(attributes.get("media_content_id")) is not None:
+        return True
+    app = attributes.get("app_id")
+    return isinstance(app, str) and app not in ("", MA_APP)
+
+
+def _app_name(attributes: Mapping[str, Any]) -> str:
+    """The app's name as the speaker gives it ("Music", "Safari"), else the last part of its id."""
+    src = attributes.get("source")
+    if isinstance(src, str) and src.strip():
+        return src.strip()
+    return str(attributes.get("app_id") or "").rsplit(".", 1)[-1] or "An app"
+
+
+def origin(house: House, rooms: Iterable[str], player: str) -> tuple[str, str | None] | None:
+    """Where ``player``'s music comes from, or None when it is Music Assistant's: (app name, ``player``) when it plays
+    its own app; ("AirPlay", the speaker) when a speaker of the same AirPlay session plays its own app (it sends);
+    ("AirPlay", None) when the sender is no speaker of the house (an iPhone, a Mac)."""
+    st = house.state(player)
+    if st is None or st.state not in LIVE or not outside(st.attributes):
+        return None
+    if _own_app(st.attributes):
+        return _app_name(st.attributes), player
+    senders = [room for room in session_players(house, rooms, player)[1:]
+               if (other := house.state(room)) is not None and _own_app(other.attributes)]
+    if len(senders) == 1:
+        return "AirPlay", senders[0]
+    return "AirPlay", None
+
+
+def speaker_name(house: House, entity: str, name_of: Callable[[str], str]) -> str:
+    """A sending speaker by its own name ("Living Room HomeView"), not its room's: a room can have two speakers
+    (2026-11-26, the owner: "It's living room homeview not homepod")."""
+    st = house.state(entity)
+    name = st.attributes.get("friendly_name") if st is not None else None
+    return name.strip() if isinstance(name, str) and name.strip() else name_of(entity)
+
+
+def where_from(house: House, rooms: Iterable[str], player: str, name_of: Callable[[str], str]) -> str | None:
+    """``origin`` as the players' line: "Music on Living Room HomeView", "AirPlay from Living Room HomeView",
+    "AirPlay"; None for Music Assistant's own music."""
+    got = origin(house, rooms, player)
+    if got is None:
+        return None
+    app, sender = got
+    if sender is None:
+        return app
+    who = speaker_name(house, sender, name_of)
+    return f"{app} from {who}" if sender != player else f"{app} on {who}"
 
 
 # -- the cover --------------------------------------------------------------------------------------------------------

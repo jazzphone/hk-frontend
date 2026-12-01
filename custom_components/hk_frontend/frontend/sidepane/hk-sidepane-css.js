@@ -66,6 +66,10 @@
         ':host([side="right"]) .pane{border-left:1px solid ' + v('line') + ';box-shadow:-18px 0 44px rgba(0,0,0,.30)}',
         ':host([side="left"]) .pane{border-right:1px solid ' + v('line') + ';box-shadow:18px 0 44px rgba(0,0,0,.30)}',
         ':host([side="band"]) .pane{border-top:1px solid ' + v('line') + ';box-shadow:0 -18px 44px rgba(0,0,0,.30)}',
+        // (a band at the top: the same rule and shadow, toward the page under it)
+        ':host([side="band"][top]) .pane{border-top:0;border-bottom:1px solid ' + v('line') + ';box-shadow:0 18px 44px rgba(0,0,0,.30)}',
+        ':host([look="flat"][hk-flat="light"][side="band"][top]) .pane{box-shadow:var(--hk-flat-elevated-shadow)}',
+        ':host([look="bright"][side="band"][top]) .pane{border-bottom:0;box-shadow:inset 0 -1.5px 0 rgba(255,255,255,0.22),0 18px 44px rgba(0,0,0,.18)}',
         // DIM (the pane's Dim, dress() below): a shade over the glass and the album art, under the words
         ':host([dim]) .pane::before{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:rgba(0,0,0,var(--pane-dim,0))}',
         ':host([dim]) .pin{z-index:2}',
@@ -85,8 +89,14 @@
         ':host([artdim]) .artbg{background:#0b0c0f}.artbg b.dim{left:0;top:0;width:100%;height:100%}.artbg b.dim.on{opacity:var(--hk-flat-art,.3)}',
         '@media (prefers-reduced-motion:reduce){.artbg,.artbg b{transition:none}}',
         '.pin{position:absolute;left:0;top:0;transform-origin:0 0;box-sizing:border-box;display:flex;flex-direction:column;padding:30px 28px 26px}',
-        ':host([side="band"]) .pin{padding:20px 24px}',
+        // (a band's margins the same on every side, 2026-11-28, the owner: "equal margins on all sides")
+        ':host([side="band"]) .pin{padding:20px}',
+        // (...the Dashboard's band less its 1 px rule along the top, which is in the pane's box -- along the bottom, at the top)
+        ':host([side="band"]:not([mode="saver"])) .pin{padding:19px 20px 21px}',
+        ':host([side="band"][top]:not([mode="saver"])) .pin{padding:21px 20px 19px}',
         ':host([mode="saver"]) .pin{padding:4px 28px 22px}',
+        // (the screensaver's band: the Dashboard band's even margins -- the pane's 4 px top is for Home Status over it)
+        ':host([mode="saver"][side="band"]) .pin{padding:20px}',
         ':host([mode="widget"]) .pane{background:none;-webkit-backdrop-filter:none;backdrop-filter:none;border:0;box-shadow:none}',
         ':host([mode="widget"]) .pin{padding:0}',
         // THE SAME ROOM ABOVE AS AT THE SIDE (2026-10-31, the owner: "so much buffer/padding above the time"): the
@@ -106,6 +116,64 @@
         ':host(:not([mode="widget"])) .secs{padding:0 8px;margin:0 -8px}',
         ':host([side="band"]) .secs{flex-direction:row;align-items:stretch}',
         ':host([side="band"]) .secs>.sec{flex:1 1 0;min-width:0}',
+        // (one spacing everywhere in a band, 2026-11-28, the owner: equal margins -- the cards 20 px apart, as they are from the
+        // band's edges, and their words 16 px in on every side)
+        ':host([side="band"]) .secs{gap:20px}',
+        ':host([side="band"]) .secs>.sec:not(.cam2){padding:16px}',
+        // THE SIZES IN A BAND (2026-11-28, the owner, of a 1080 x 1920 tablet: Tiny, Less, More and Full "don't have unique
+        // and different offerings that make sense in this vertical view"): down the pane a Size is a section's height; across
+        // a band it is its WIDTH -- Tiny a narrow glance, Less a share, More a third again, Full nearly two -- and what each
+        // draws is its own (below: Tiny a glance tile; More and Full their second layer and longer lists, whole rows only)
+        ':host([side="band"]) .secs>.sec[data-size="tiny"]{flex-grow:.62}',
+        ':host([side="band"]) .secs>.sec[data-size="more"]{flex-grow:1.35}',
+        ':host([side="band"]) .secs>.sec[data-size="full"]{flex-grow:1.8}',
+        // (TINY, A GLANCE: its glyph, then what it says large, its value under it, the three in the middle of the band's height)
+        ':host([side="band"]) .secs>.sec.cmp{align-content:center;container-type:inline-size}',
+        ':host([side="band"]) .sec.cmp>.r2{display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;gap:6px}',
+        ':host([side="band"]) .sec.cmp>.r2>hk-icon{--mdc-icon-size:28px;width:28px;height:28px;margin-bottom:2px}',
+        ':host([side="band"]) .sec.cmp>.r2>.tx{max-width:100%;font-size:22px;line-height:1.2;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;' +
+          '-webkit-box-orient:vertical}',
+        ':host([side="band"]) .sec.cmp>.r2>.v2{margin-left:0;font-size:17px;max-width:100%;overflow:hidden;text-overflow:ellipsis}',
+        ':host([side="band"]) .sec.cmp:is([data-k="clock"],[data-k="weather"],[data-k="energy"],[data-k="climate"])>.r2>.tx,' +
+          ':host([side="band"]) .sec.cmp[data-k="timers"]>.r2>.v2{font-size:clamp(28px,32cqw,44px);line-height:1;' +
+          'font-weight:600;letter-spacing:-1px;color:' + v('ink') + '}',
+        // (LISTS, WHOLE ROWS: no scrolling and no fade in a band -- the rows that fit, the rest counted by the heading, _cuts)
+        ':host([side="band"]) .sec.shrink>.lst{overflow:hidden;-webkit-mask-image:none;mask-image:none}',
+        '.h2 .bmore{margin-left:auto;text-transform:none;letter-spacing:0;font-weight:500}',
+        '.lst>.lastv{border-bottom:0}',
+        // (Now Playing with nothing played yet: its glyph and words in the middle of the section)
+        '.npnone{flex:1 1 auto;display:grid;place-content:center;justify-items:center;gap:6px;text-align:center;padding:12px 0;color:' + v('ink-2') + '}',
+        '.npnone hk-icon{--mdc-icon-size:36px;width:36px;height:36px;opacity:.6;margin-bottom:4px}',
+        '.npnone b{font:600 17px/1.3 var(--hk-font-body,inherit);color:' + v('ink') + '}.npnone span{font:500 13px/1.3 var(--hk-font-body,inherit)}',
+        '.sec.grow:has(>.npnone){display:flex;flex-direction:column}',
+        // (FULL, ITS LIST IN COLUMNS across the width it has over More: the calendar's days running on into the next column,
+        // the timers side by side)
+        ':host([side="band"]) .sec[data-k="calendar"][data-size="full"]>.evs{flex:1 1 0;min-height:0;max-height:none;column-width:220px;column-gap:28px;' +
+          'column-fill:auto}',
+        ':host([side="band"]) .sec[data-size="full"]>.evs>.ev{break-inside:avoid}',
+        // (a day's heading as far under its column's top as the first one: a margin, which a column's top cuts, not padding)
+        ':host([side="band"]) .sec[data-size="full"]>.evs>.evd{break-after:avoid;break-inside:avoid;padding-top:0;margin-top:12px}',
+        ':host([side="band"]) .sec[data-size="full"]>.evs>.evd:first-child{margin-top:0}',
+        ':host([side="band"]) .sec[data-k="timers"][data-size="full"]>.lst{grid-template-columns:repeat(auto-fill,minmax(220px,1fr));column-gap:28px}',
+        // (Weather at Full, 520 px wide and more (.two, _cuts): the coming days beside the reading and its hours, not under them)
+        ':host([side="band"]) .sec[data-k="weather"][data-size="full"].two{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);' +
+          'grid-template-rows:repeat(3,auto) minmax(0,1fr);column-gap:28px;row-gap:4px;align-content:stretch}',
+        ':host([side="band"]) .sec[data-k="weather"][data-size="full"].two>.wnow{grid-column:1;grid-row:1 / 4}',
+        ':host([side="band"]) .sec[data-k="weather"][data-size="full"].two>.hrs{grid-column:1;grid-row:4;align-self:end}',
+        ':host([side="band"]) .sec[data-k="weather"][data-size="full"].two:not(.cmp)>.r2{display:flex;grid-column:2}',
+        // (the camera fills its share of the band, whatever its Size)
+        ':host([side="band"]) .secs>.sec.cam2{aspect-ratio:auto;height:auto;margin:0}',
+        // (Who's Home: the faces together at the left, as many as fit)
+        ':host([side="band"]) .ppl{grid-template-columns:repeat(var(--n,3),minmax(0,72px))}',
+        // (Energy's figures on one line each)
+        '.stats b{white-space:nowrap}',
+        // (Now Playing in a narrow share: the transport and nothing beside it)
+        ':host([side="band"]) .sec[data-k="now_playing"]{container-type:inline-size}',
+        '@container (max-width:250px){.hks .mbtn[data-act=brw],.hks .mbtn[data-act=queue]{display:none}.hks .mctl{justify-content:space-around;margin-left:0;margin-right:0}}',
+        // (the analog face at Full: as tall as the band leaves it over the date)
+        ':host([side="band"]) .sec[data-k="clock"].grow{display:flex;flex-direction:column}',
+        ':host([side="band"]) .sec[data-k="clock"] .facebox{flex:1 1 0;min-height:0}',
+        ':host([side="band"]) .sec[data-k="clock"] .facebox>svg{height:100%;width:auto;max-width:100%}',
         '.secs>*{flex:none}',
         '.secs>.grow{flex:1 1 auto;min-height:0}',
         '.sec{background:' + v('key') + ';border-radius:' + R + 'px;padding:14px 16px;display:grid;gap:8px;align-content:start;box-sizing:border-box;overflow:hidden}',
@@ -236,6 +304,39 @@
         '.st2 .tx b{display:block;font:600 19px/1.25 var(--hk-font-body,inherit);overflow:hidden;text-overflow:ellipsis}',
         '.st2 .tx i{display:block;font:500 15px/1.3 var(--hk-font-body,inherit);font-style:normal;color:' + v('ink-2') + ';overflow:hidden;text-overflow:ellipsis}',
         '.cd{font-variant-numeric:tabular-nums;color:#ff9f0a}',
+        // A TV (2026-11-28): what's on as a picture -- the open app's icon, its artwork, else the TV's glyph on a key -- the room
+        // over what's on, its main key at the right; under it the remote's keys (44 px places) and the apps, each its icon
+        '.r2.tvr{gap:16px}:host(:not([mode="widget"]):not([side="band"])) .r2.tvr{gap:16px}',
+        '.tvh{flex:none;width:56px;height:56px;border-radius:22%;display:grid;place-items:center;overflow:hidden;background:' + v('key-strong') + ' center/cover no-repeat;color:' + v('ink-2') + '}',
+        '.tvh hk-icon{--mdc-icon-size:30px;width:30px;height:30px}.tvh.lit{color:' + v('ink') + '}',
+        '.tvh img{width:100%;height:100%;object-fit:cover;display:block}.tvh.ico,.tvh.art{box-shadow:var(--hk-look-shadow,0 2px 8px rgba(0,0,0,.3))}',
+        '.sec[data-k="tv"]:not([data-size="less"]) .tvh{width:72px;height:72px}',
+        '.tvr .tx{display:grid;gap:2px}.tvr .tx>b{font:600 17px/1.25 var(--hk-font-body,inherit);overflow:hidden;text-overflow:ellipsis}',
+        '.tvr .tx>i{font:500 13px/1.3 var(--hk-font-body,inherit);font-style:normal;color:' + v('ink-2') + ';overflow:hidden;text-overflow:ellipsis}',
+        '.tvr .pp.tvpw{width:44px;height:44px;color:' + v('ink-2') + '}.tvr .pp.tvpw.on{color:' + v('ink') + '}',
+        '.tvk{display:flex;justify-content:space-between;gap:8px}',  // 8 px clear between hit areas
+        // (round however narrow the row: six keys in a band's 220 px column were 44 tall and 30 wide -- "squished and look like eggs",
+        // the owner, 2026-11-29 -- so a key gives way as a circle, its height its width)
+        '.tvk button{all:unset;cursor:pointer;box-sizing:border-box;flex:0 1 44px;min-width:0;aspect-ratio:1;height:auto;max-height:44px;border-radius:50%;display:grid;place-items:center;' +
+          'background:' + v('key-strong') + '}',
+        // (a flex box: the glyph's own drawing sat on a text baseline inside it, 2 px low -- off center in a small key, 2026-11-29)
+        '.tvk hk-icon{--mdc-icon-size:22px;width:22px;height:22px;display:flex;align-items:center;justify-content:center}.tvk button:active,.tva button:active{opacity:.6}',
+        '.tva{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}',
+        '.tva button{all:unset;cursor:pointer;box-sizing:border-box;aspect-ratio:1;border-radius:22%;overflow:hidden;display:grid;place-items:center;' +
+          'background:' + v('key-strong') + ';box-shadow:var(--hk-look-shadow,0 1px 4px rgba(0,0,0,.25))}',
+        '.tva img{width:100%;height:100%;object-fit:cover;display:block}.tva hk-icon{--mdc-icon-size:26px;width:26px;height:26px}',
+        '.tva .nm span{font:600 11px/1.15 var(--hk-font-body,inherit);text-align:center;padding:4px;overflow:hidden}',
+        '.tvk button:focus-visible,.tva button:focus-visible{outline:2px solid ' + v('ink-2') + ';outline-offset:2px}',
+        // (in a band: the picture as large as Now Playing's cover; at Full the apps in one row of up to eight)
+        ':host([side="band"]) .sec[data-k="tv"] .tvh{width:80px;height:80px}',
+        ':host([side="band"]) .sec[data-k="tv"][data-size="full"] .tva{grid-template-columns:repeat(8,minmax(0,1fr))}',
+        // (in a band: the keys and the apps at its foot, where the cover's row ends the top; Less's one row in the middle)
+        ':host([side="band"]) .sec[data-k="tv"]{display:flex;flex-direction:column;gap:12px;container-type:inline-size}',
+        '@container (max-width:299px){:host([side="band"]) .sec[data-k="tv"] .tvh{width:56px;height:56px}:host([side="band"]) .sec[data-k="tv"] .r2.tvr{gap:12px}' +
+          ':host([side="band"]) .sec[data-k="tv"] .tvk{gap:6px}:host([side="band"]) .sec[data-k="tv"] .tvk hk-icon{--mdc-icon-size:18px;width:18px;height:18px}}',
+        ':host([side="band"]) .sec[data-k="tv"]>.tvk{margin-top:auto}',
+        ':host([side="band"]) .sec[data-k="tv"]>.tva:not(.tvk~.tva){margin-top:auto}',
+        ':host([side="band"]) .sec[data-k="tv"][data-size="less"]{justify-content:center}',
         // A TIMER'S ROW: the ring (the pause) at the left, the time over its name, the red Stop at the right
         '.tmr{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"r t s" "r n s";column-gap:12px;align-items:center;--ring:56px}',
         '.tmr hk-countdown{grid-area:t;align-self:end;font:400 24px/1.15 var(--hk-font-body,inherit);font-variant-numeric:tabular-nums;color:' + v('ink') + '}',
@@ -254,6 +355,47 @@
         '.wnow{display:flex;align-items:center;gap:12px}',
         '.wnow hk-icon{--mdc-icon-size:44px;width:44px;height:44px;color:#ffd60a}',
         '.wnow b{font:600 44px/1 var(--hk-font-body,inherit);letter-spacing:-1px}',
+        '.wnow .hl{display:block}',
+        // THE BAND'S CLOCK AND WEATHER FILL THEIR BOXES (2026-11-28, the owner, of a 1080 x 1920 wall tablet: the date and the
+        // sunset "not aligned correctly", both "could probably be a little bigger"; the weather's number "could be bigger to fill
+        // the space"): the time and the temperature sized to the section's width, the date over the sunset at the left, the
+        // hours at the foot
+        ':host([side="band"]) .sec[data-k="clock"]:not(.grow) .big2{font-size:min(calc(clamp(72px,36cqw,120px)*var(--cks,1)),128px)}',
+        ':host([side="band"]) .sec[data-k="clock"] .ckd{flex-direction:column;align-items:flex-start;flex-wrap:nowrap;gap:2px;margin-top:6px}',
+        ':host([side="band"]) .sec[data-k="clock"] .ckd .sun{margin-left:0}',
+        ':host([side="band"]) .sec[data-k="clock"] .sub2{font-size:22px}',
+        ':host([side="band"]) .sec[data-k="weather"]{container-type:inline-size;display:flex;flex-direction:column}',
+        // (the number large with the symbol behind its right half at half strength, as the Small weather block has it -- the owner:
+        // "make the number for the temperature larger with the glyph behind it, like we do for the small weather card")
+        // (2026-11-28, the owner: "the number can come down some and ride a little above the hour forecast to make more room
+        // for the glyph to sit behind it but above"): the reading fills the room over the hours, the symbol at its top, the
+        // number at its foot over the symbol's lower half, the condition and H / L beside the number
+        ':host([side="band"]) .wnow{--wn:clamp(64px,42cqw,104px);--wg:calc(var(--wn) * .8);flex:1 1 auto;min-height:0;display:grid;grid-template-columns:1fr;' +
+          'grid-template-rows:auto 1fr;margin-bottom:14px}',
+        // (the symbol in the number's own cell, placed by the number -- its end, raised by an offset that takes no room, its left at the number's
+        // last figure -- so wherever the number sits, foot or middle (--wa), the symbol sits with it; drawn first, so under it)
+        ':host([side="band"]) .wnow>.wxg,:host([side="band"]) .wnow>hk-icon{grid-row:2;grid-column:1;align-self:var(--wa,end);justify-self:start;opacity:.5;' +
+          'position:relative;top:calc(var(--wn) * -.16);margin-left:calc(var(--wn) * .92);width:var(--wg);height:var(--wg);--mdc-icon-size:var(--wg)}',
+        ':host([side="band"]) .wnow>.wxg>*{width:100%!important;height:100%!important;--mdc-icon-size:var(--wg)!important}',
+        // (the number twice the pane's -- the owner: "could be way bigger ... maybe double the size": the section's width, its
+        // condition and H / L on one line over it)
+        ':host([side="band"]) .wnow>b{grid-row:2;grid-column:1;align-self:var(--wa,end);position:relative;font-size:var(--wn);line-height:.86;' +
+          'letter-spacing:-.04em}',
+        // (no hours under it -- Less: the number in the middle of the room under the sky's line, not at the foot)
+        ':host([side="band"]) .sec[data-k="weather"]:not(:has(.hrs)) .wnow{--wa:center}',
+        ':host([side="band"]) .wnow>.sub2{grid-row:1;grid-column:1;margin-top:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+        ':host([side="band"]) .wnow .hl{display:inline;margin-left:8px}',
+        ':host([side="band"]) .wnow .sub2{font-size:17px}',
+        // (Full's days: no room under the hours in a band -- the reading and the hours fill it)
+        ':host([side="band"]) .sec[data-k="weather"]:not(.cmp)>.r2{display:none}',
+        ':host([side="band"]) .sec[data-k="weather"] .hrs{margin-top:auto}',
+        // (a band's narrow column, 2026-11-29: five hours ran their labels together -- "12 AM1 AM" -- at 720 px; four there)
+        ':host([side="band"]) .sec[data-k="weather"]{container-type:inline-size}',
+        '@container (max-width:259px){:host([side="band"]) .sec[data-k="weather"] .hrs{grid-template-columns:repeat(4,1fr)}' +
+          ':host([side="band"]) .sec[data-k="weather"] .hrs>div:nth-child(n+5){display:none}}',
+        ':host([side="band"]) .sec[data-k="weather"] .hrs b{font-size:17px}',
+        // (the hours' labels on one line however narrow the share: a wrapped "10 PM" made the band too tall for its sections)
+        ':host([side="band"]) .sec[data-k="weather"] .hrs>div{white-space:nowrap;min-width:0;overflow:hidden}',
         '.hrs{display:grid;grid-template-columns:repeat(5,1fr);text-align:center;font:600 13px/1.5 var(--hk-font-body,inherit);color:' + v('ink-2') + '}',
         '.hrs b{display:block;color:' + v('ink') + ';font-size:16px}',
         '.hrs hk-icon{--mdc-icon-size:18px;width:18px;height:18px;color:#ffd60a;display:block;margin:2px auto}',
@@ -296,6 +438,37 @@
         // the section's 16 px inset; on the pane's own ground the pane's 28)
         '.r2.np{gap:16px}:host(:not([mode="widget"]):not([side="band"])) .r2.np{gap:28px}',
         '.np2 .art{width:88px;height:88px;border-radius:12px}.np2 .tx > b{font-size:20px}',
+        // (IN A BAND the cover as large as the band's height leaves it -- the owner, 2026-11-28: "the album art could be
+        // bigger": 104 px over the keys alone (the last song, a speaker with no volume), 80 px with the volume under them)
+        ':host([side="band"]) .sec[data-k="now_playing"] .r2.np .art{width:72px;height:72px;border-radius:12px}',
+        // NOW PLAYING IN A BAND, EVERY SIZE A PLAYER (2026-11-28, the owner: the cards in the band "all look good"): the band's
+        // 236 px held the cover over the keys and the volume by 2 px too few, so the fit stepped it down to a bare line at every
+        // Size. Now the cover is 72 over the keys (the song's progress only where it fits, beside a big cover); in a share 520
+        // px and wider the cover is the band's whole height at the left, the song, its progress, the keys and the volume beside it
+        ':host([side="band"]) .sec[data-k="now_playing"] .hks{margin-top:0}',
+        ':host([side="band"]) .sec[data-k="now_playing"] span.art{background:' + v('key-strong') + '}',
+        '@container (max-width:519px){:host([side="band"]) .sec[data-k="now_playing"] .hks .mprog{display:none}}',
+        '@container (min-width:520px){:host([side="band"]) .sec[data-k="now_playing"]>.r2.np{position:relative;padding-left:calc(var(--hk-band-in,204px) + 20px);' +
+          'min-height:0}',
+        '  :host([side="band"]) .sec[data-k="now_playing"]>.r2.np>.art{position:absolute;left:0;top:0;width:var(--hk-band-in,204px)!important;' +
+          'height:var(--hk-band-in,204px)!important;border-radius:' + ((K && K.R && K.R.bigArt) || 22) + 'px}',  // the Music artwork's corner
+        '  :host([side="band"]) .sec[data-k="now_playing"]>.r2.np>.art hk-icon{--mdc-icon-size:64px;width:64px;height:64px}',
+        '  :host([side="band"]) .sec[data-k="now_playing"]>.hks{margin-left:calc(var(--hk-band-in,204px) + 20px)}',
+        '  :host([side="band"]) .sec[data-k="now_playing"] .r2.np .tx>b{font-size:22px}}',
+        ':host([side="band"]) .sec[data-k="now_playing"]:not(:has([data-act=vol])) .r2.np .art{width:104px;height:104px;border-radius:12px}',
+        ':host([side="band"]) .sec[data-k="now_playing"] .r2.np .tx>b{font-size:19px}',
+        // (A NARROW SHARE, under 300 px: the cover large at the left of its own row with the room beside it, the song under
+        // them across the whole width -- not three words squeezed beside a big cover)
+        '@container (max-width:299px){:host([side="band"]) .sec:not(:has([data-act=vol]))>.r2.np{display:grid;grid-template-columns:auto minmax(0,1fr);' +
+          'column-gap:12px;row-gap:4px;align-items:end}',
+        '  :host([side="band"]) .sec:not(:has([data-act=vol]))>.r2.np>.art{grid-row:1 / 2;width:76px!important;height:76px!important}',
+        '  :host([side="band"]) .sec:not(:has([data-act=vol]))>.r2.np>.tx{display:contents}',
+        '  :host([side="band"]) .sec:not(:has([data-act=vol]))>.r2.np>.tx>.hksl{grid-column:2;grid-row:1;align-self:end}',
+        '  :host([side="band"]) .sec:not(:has([data-act=vol]))>.r2.np>.tx>b,:host([side="band"]) .sec:not(:has([data-act=vol]))>.r2.np>.tx>i{grid-column:1 / -1;' +
+          'min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+        '  :host([side="band"]) .sec:not(:has([data-act=vol])) .hks{margin-top:4px}}',
+        // (no volume -- the last song, paused: its row takes no room in a band)
+        ':host([side="band"]) .hks[novol] .mvol{display:none}',
         '.npp{height:4px;border-radius:2px;background:' + v('line-strong') + ';overflow:hidden}',
         '.npp i{display:block;height:100%;background:' + v('ink') + ';transform-origin:left center}',
         // UP NEXT SCROLLS (2026-11-09, the owner: "the up next should scroll ... in all of the music players that show up

@@ -1,7 +1,7 @@
 """HOME GRID (docs/phase11/HOME-GRID.md): a screen's Home laid out on a grid of size classes, that never scrolls.
 
 A screen's `home_style` is "generated" (Home as every screen builds it) or "grid", and its `home_grid` is the
-layout: columns (6, 3 or 2) by rows (2-6), the frame the desktop editor draws it at, the top band, and the
+layout: columns (6, 3 or 2) by rows (2-7), the frame the desktop editor draws it at, the top band, and the
 blocks -- each a card from the Home Grid catalog, at a size that card has, at a cell, perhaps with pages that
 swipe. The catalog is web/hk/cards/hk-grid-catalog.js; CATALOG here is its mirror (keys, sizes, page sources),
 kept equal by a test, so a saved layout can't name a card HK doesn't have, a size it can't draw or a source it
@@ -17,11 +17,13 @@ import copy
 import re
 from typing import Any, Mapping
 
-HOME_STYLES = ("generated", "grid")
+# (and "launcher": Home is the screen's Pages screen, the only Home it has -- an Apple HomeView, which is itself the
+# dashboard; 2026-11-25, the owner: "We probably should call it Launcher". It replaced Pages Screen -> Opens On.)
+HOME_STYLES = ("generated", "grid", "launcher")
 VERSION = 1
 # (4 and 5 since 2026-10-30, the owner: "I could easily do 4" -- square cells beside the Side Pane, mostly)
 COLS = (6, 5, 4, 3, 2)
-ROWS = (2, 6)                      # the fewest and the most
+ROWS = (2, 7)                      # the fewest and the most (7: an upright 1080 x 1920 screen with no Side Pane)
 ROWS_DEFAULT = 4
 # The frame is the editor's preview viewport. Fixed 196 x 150 tile units fit
 # uniformly into the real viewport, centered with spare room around them.
@@ -55,8 +57,12 @@ TABLET_ROOM = "tablet_room"
 # own -- never W or T read another way. Offered for Security's HomeView presentation alone (_security_size)
 # XS, Tiny (2026-11-08, the owner: "a half height accessory card on its own ... essentially the half height pill size"): one
 # cell's top or bottom half -- its place a third number, 1 the bottom ([c, r, 1]) -- two of them sharing a cell
+# FT, Full Width Tall (2026-11-28, the owner, of a 1080 x 1920 wall tablet: a bigger Calendar block, "XXL"): the grid's
+# whole width (0, as F's) by four rows -- six columns on a landscape grid, four or three on an upright one. Calendar alone
+# FM, Full Width Medium (2026-11-29, the owner: "a calendar card that is 3 Rows High and 4 Columns wide"): FT's width by three
+# rows -- 4 x 3 on the upright kitchen tablet's grid. Calendar alone
 SIZES: dict[str, tuple[int, int]] = {"S": (1, 1), "W": (2, 1), "T": (1, 2), "L": (2, 2), "XL": (3, 2), "XXL": (6, 2),
-                                     "F": (0, 0), "C": (3, 1), "XS": (1, 1)}
+                                     "F": (0, 0), "C": (3, 1), "XS": (1, 1), "FT": (0, 4), "FM": (0, 3)}
 TINY = "XS"
 FULL = "F"
 
@@ -100,19 +106,25 @@ CATALOG: dict[str, dict[str, Any]] = {
                           "members": "security_members", "lit": "security_lit", "height": "tile_height", "glyphs": "glyph_color"}},
     "timers": {"sizes": ("S", "W", "T", "L", "XL"), "sources": (), "opts": {"tap": "tap_target"}},
     "weather": {"sizes": ("S", "W", "T", "L", "XL"), "sources": (), "opts": {"entity": "weather", "sky": "boolean", "big": "boolean", "tap": "tap_target"}},
-    "calendar": {"sizes": ("S", "W", "T", "L", "XL"), "sources": (), "opts": {"calendars": "calendars", "days": "days", "month": "boolean", "tap": "tap_target"}},
+    "calendar": {"sizes": ("S", "W", "T", "L", "XL", "FM", "FT"), "sources": (),
+                 "opts": {"calendars": "calendars", "days": "days", "month": "boolean", "show": "calendar_show", "past": "boolean",
+                          "all_day": "boolean", "location": "boolean", "tap": "tap_target"}},
     "battery": {"sizes": ("S", "W", "T", "L", "XL"), "sources": (), "opts": {"tap": "tap_target"}},
     "people": {"sizes": ("S", "W", "T", "L", "XL"), "sources": (), "opts": {"tap": "tap_target", "map": "boolean"}},
     # Large and Extra Large (2026-10-24): its controls with Clean Areas
     "vacuum": {"sizes": ("S", "W", "T", "L", "XL"), "sources": (), "opts": {"entity": "vacuum", "tap": "tap_target"}},
     # LAUNDRY (phase 22, docs/phase22/LAUNDRY.md): the house's washers and dryers, as Accessories -> Laundry has them
     "laundry": {"sizes": ("S", "W", "T", "L", "XL"), "sources": (), "opts": {"tap": "tap_target"}},
+    # DISHWASHER (phase 39, docs/phase39/DISHWASHER.md): the house's dishwasher, as Accessories -> Dishwasher has it
+    "dishwasher": {"sizes": ("S", "W", "T", "L", "XL"), "sources": (), "opts": {"tap": "tap_target"}},
     # TV (phase 23, docs/phase23/TV.md): a room's TV and its player; tv Automatic is the tablet's room
     "tv": {"sizes": ("S", "W", "T", "L", "XL"), "sources": (), "opts": {"tv": "tv_target", "show": "tv_show", "tap": "tap_target"}},
     # SWIPE (2026-11-11, the owner: "a Swipe card in general ... any card we could swipe between with all its settings"): its pages are
     # other cards, each with its own options, in the block's size; never a Swipe inside a Swipe. Made for Show When too (TV and music).
     "swipe": {"sizes": ("S", "W", "T", "L", "XL"), "sources": (), "opts": {"pages": "swipe_pages"}},
-    "clock": {"sizes": ("S", "W", "T", "L", "XL", "XXL"), "sources": (), "opts": {"clock_style": "clock_style", "bare": "boolean", "tap": "tap_target"}},
+    "clock": {"sizes": ("S", "W", "T", "L", "XL", "XXL"), "sources": (),
+              "opts": {"clock_style": "clock_style", "bare": "boolean", "clock_align": "clock_align", "clock_size": "clock_size",
+                       "date": "boolean", "weather": "boolean", "tap": "tap_target"}},
     "power": {"sizes": ("S", "W", "T", "L", "XL"), "sources": (), "opts": {"tap": "tap_target"}},
     # show (2026-10-31, the owner): what it shows -- Recently Played (none stored), the Music page's playlists (presets), or
     # one playlist, named by `playlist` (its name in Music's settings)
@@ -138,6 +150,10 @@ CATALOG: dict[str, dict[str, Any]] = {
     # list, and the Energy page's rings over a period of the block's own
     "on_now": {"sizes": ("S", "W", "T", "L", "XL"), "sources": (), "opts": {"tap": "tap_target", "open": "on_now_open", "glyphs": "glyph_color"}},
     "todo": {"sizes": ("S", "W", "T", "L", "XL"), "sources": (), "opts": {"entity": "todo", "tap": "tap_target"}},
+    # the family blocks (2026-11-29; hk-calendar-family.js): Settings -> Calendar's countdowns, meals and people's chores
+    "countdowns": {"sizes": ("S", "W", "T", "L", "XL"), "sources": (), "opts": {"tap": "tap_target"}},
+    "meals": {"sizes": ("W", "T", "L", "XL"), "sources": (), "opts": {"tap": "tap_target"}},
+    "chores": {"sizes": ("S", "W", "T", "L", "XL", "XXL"), "sources": (), "opts": {"person": "chore_person"}},
     "energy_rings": {"sizes": ("S", "W", "T", "L", "XL"), "sources": (), "opts": {"period": "period", "figures": "rings_figures", "tap": "tap_target"}},
     # THE INTERCOM (2026-11-03, docs/phase17/INTERCOM.md): a button that opens its sheet; Wide also shows the last rooms
     # picked. Always the sheet, so no When Tapped
@@ -406,6 +422,23 @@ def _music_show(v: Any) -> str:
 
 
 TIMELINE_SHOWS = ("auto", "latest", "digest")
+# what a calendar block shows (2026-11-29, the owner: "the calendar cards probably need more configuration options"):
+# Automatic is left out (each size its own); Month is also the older `month` switch
+CALENDAR_SHOWS = ("next", "month", "week", "people")
+
+
+def _chore_person(v: Any) -> str:
+    """the Chores block's one person: a calendar person's id (Settings -> Calendar -> People), or "everyone" (no one's)."""
+    if not isinstance(v, str) or not re.fullmatch(r"[a-z0-9_]{1,24}", v):
+        raise GridInvalid("grid_option")
+    return v
+
+
+def _calendar_show(v: Any) -> str:
+    if v not in CALENDAR_SHOWS:
+        raise GridInvalid("grid_option")
+    return v
+
 
 
 def _timeline_show(v: Any) -> str:
@@ -568,6 +601,24 @@ def _alert_color(v: Any) -> str:
     return v
 
 
+# where a Clock block's face sits and how large (2026-11-29, the owner: "alignment, size of clock within the card ... makes
+# it easier to place"): Center and Fill are the defaults, stored as no option
+CLOCK_ALIGNS = ("left", "right")
+CLOCK_SIZES = ("large", "medium", "small")
+
+
+def _clock_align(v: Any) -> str:
+    if v not in CLOCK_ALIGNS:
+        raise GridInvalid("grid_option")
+    return v
+
+
+def _clock_size(v: Any) -> str:
+    if v not in CLOCK_SIZES:
+        raise GridInvalid("grid_option")
+    return v
+
+
 def _clock_style(v: Any) -> str:
     if v not in CLOCK_FACES:
         raise GridInvalid("grid_option")
@@ -607,6 +658,10 @@ OPTION_KINDS = {
     "tv_channel": _tv_channel,
     "music_show": _music_show,
     "timeline_show": _timeline_show,
+    "calendar_show": _calendar_show,
+    "chore_person": _chore_person,
+    "clock_align": _clock_align,
+    "clock_size": _clock_size,
     "music_playlist": _music_playlist,
     # where a music block's tap plays (2026-10-31, the owner): a speaker or a speaker group, else this screen's music
     "music_speaker": _music_speaker,

@@ -111,7 +111,9 @@
   }
   // ------------------------------------------------------------ end of the parts loader
   var C, CAL, calLoad, clientNow, DRAWN_W, fit, has, headsOn, HkSidePane, KINDS, LOST, MAX, met, musicFlag, NOTES, ORDER,
-      place, saverList, SEC, setting, shown, SIZES, TODO, todoAdd, todoCheck, todoOf, wants, WIDTHS;
+      place, saverList, SEC, setting, shown, SIZES, swapped, TODO, todoAdd, todoCheck, todoOf, wants, WIDTHS;
+  // what each slot is now (a Switch To whose rule holds), for shown()
+  function swapper(c) { return function (s) { return swapped(s, c, has); }; }
 
   // ------------------------------------------------------- the Dashboard's
   // THE SCREEN'S SIDE PANE AS READ (settings side_pane_read), or null
@@ -171,26 +173,37 @@
   }
   // A BAND'S ROOM at the page's foot: the view's margin (hk-menu.js keeps its
   // sides, the tab bar its padding), so a page that scrolls ends above it
+  // ...AND AT ITS TOP (a band at the top, 2026-11-28): the view starts under it (a Home Grid starts under it by itself:
+  // --hk-pane-t)
+  function homeBand(h, top) {
+    var de = document.documentElement, b = h && !top ? h + 'px' : '', t = h && top ? h + 'px' : '';
+    if (!de || !de.style) return;
+    if (de.style.getPropertyValue('--hk-home-pane-b') === b && de.style.getPropertyValue('--hk-home-pane-t') === t) return;
+    if (b) de.style.setProperty('--hk-home-pane-b', b); else de.style.removeProperty('--hk-home-pane-b');
+    if (t) de.style.setProperty('--hk-home-pane-t', t); else de.style.removeProperty('--hk-home-pane-t');
+  }
   var bandView = null;
-  function bandRoom(h) {
+  function bandRoom(h, top) {
     var SH = window.hkShell, M = C() && C().menu, v = null;
     try { v = h && SH && SH.viewSlot ? SH.viewSlot(M && M.panel ? M.panel() : undefined) : null; } catch (e) { v = null; }
-    if (bandView && bandView !== v) bandView.style.marginBottom = '';
+    if (bandView && bandView !== v) { bandView.style.marginBottom = ''; bandView.style.marginTop = ''; }
     bandView = h ? v : null;
-    if (v) v.style.marginBottom = h ? h + 'px' : '';
+    if (v) { v.style.marginBottom = h && !top ? h + 'px' : ''; v.style.marginTop = h && top ? h + 'px' : ''; }
   }
   // its room on <html> (hk-menu.js narrows the page, hk-tabbar.js keeps
   // clear; a band's height for the page's foot), and the word it changed
-  function publish(side, w, bandH) {
+  // (a band at the top: its height as --hk-pane-t, and html[hk-pane-top])
+  function publish(side, w, bandH, top) {
     var de = document.documentElement;
     if (!de || !de.style) return;
-    var l = side === 'left' && w ? w + 'px' : '', r = side === 'right' && w ? w + 'px' : '', b = bandH ? bandH + 'px' : '';
+    var l = side === 'left' && w ? w + 'px' : '', r = side === 'right' && w ? w + 'px' : '', b = bandH && !top ? bandH + 'px' : '', t = bandH && top ? bandH + 'px' : '';
     if (de.style.getPropertyValue('--hk-pane-l') === l && de.style.getPropertyValue('--hk-pane-r') === r &&
-        de.style.getPropertyValue('--hk-pane-b') === b) return;
-    [['--hk-pane-l', l], ['--hk-pane-r', r], ['--hk-pane-b', b]].forEach(function (x) {
+        de.style.getPropertyValue('--hk-pane-b') === b && de.style.getPropertyValue('--hk-pane-t') === t) return;
+    [['--hk-pane-l', l], ['--hk-pane-r', r], ['--hk-pane-b', b], ['--hk-pane-t', t]].forEach(function (x) {
       if (x[1]) de.style.setProperty(x[0], x[1]); else de.style.removeProperty(x[0]);
     });
-    if (l || r || b) de.setAttribute('hk-pane', l ? 'left' : r ? 'right' : 'band'); else de.removeAttribute('hk-pane');
+    if (l || r || b || t) de.setAttribute('hk-pane', l ? 'left' : r ? 'right' : 'band'); else de.removeAttribute('hk-pane');
+    de.toggleAttribute('hk-pane-top', !!t);
     // (a swipe that carried the tab bar there already: its edges move now with no glide, and the offset the finger
     // gave it goes in the same frame -- where it is drawn does not move; FOLLOW below)
     if (FOLLOW.landed) handOver();
@@ -218,7 +231,9 @@
   // +1: the pane goes (here, not there); -1: it comes; 0: no change between the two
   function paneChange(toPath) {
     var sp = paneOf(), g = sp && sp.dashboard;
-    if (!g || !dash || dash.getAttribute('side') === 'band') return 0;
+    // (a band too, 2026-11-29, the owner: "We need to check all pages on swipes to make sure no movement happens when the page
+    // lands" -- it slid up after Home had landed, and down after Home had gone: it rides with Home now, across, as a side pane)
+    if (!g || !dash) return 0;
     var here = wants(g.show, isHome()), there = wants(g.show, isHome(toPath));
     return here === there ? 0 : here ? 1 : (dash._built ? -1 : 0);
   }
@@ -226,6 +241,8 @@
   // where the pane comes or goes, the page coming in is laid out at the width it will have -- `grow` px wider (the
   // pane going) or narrower (coming), on the pane's side; null: the same as here
   function roomFor(toPath) {
+    // (a band takes its room off the page's height, not its width: hk-layout-home-grid.js --hk-home-pane-b, below)
+    if (dash && dash.getAttribute('side') === 'band') return null;
     var k = paneChange(toPath), w = k && dash ? parseFloat(dash.style.width) || dash.getBoundingClientRect().width || 0 : 0;
     return w ? { side: dash.getAttribute('side'), grow: k * w } : null;
   }
@@ -319,7 +336,7 @@
       FOLLOW.to = toPath; FOLLOW.going = paneChange(toPath);
       // (its width as placed: a pane that is coming is not drawn yet)
       var w = dash ? parseFloat(dash.style.width) || dash.getBoundingClientRect().width || 0 : 0, side = dash && dash.getAttribute('side');
-      FOLLOW.shift = (side === 'left' ? -1 : 1) * w / 2;
+      FOLLOW.shift = side === 'band' ? 0 : (side === 'left' ? -1 : 1) * w / 2;
       if (FOLLOW.going < 0 && dash) dash.setAttribute('peek', '');
     }
     if (!FOLLOW.going) { unfollow(); return; }
@@ -425,10 +442,10 @@
     var g = sp && sp.dashboard, on = !!(sp && g && wants(g.show, isHome()));
     // (the screensaver up: its own pane, not this one)
     if (window.hkSaver && window.hkSaver.running && window.hkSaver.running() && !(window.hkSaver.covered && !window.hkSaver.covered())) on = false;
-    var list = on ? shown(g.sections, function (s) { return has(c, s); }) : [];
+    var list = on ? shown(g.sections, function (s) { return has(c, s); }, swapper(c)) : [];
     var door = on && sp.doorbell ? ringing() : null;
     var home = isHome();
-    var p = on ? place(W, H, { width: sp.width, menu: menuLeft(), gridW: home ? gridW(H - tabRoom()) : 0 }) : { kind: 'none' };
+    var p = on ? place(W, H, { width: sp.width, menu: menuLeft(), gridW: home ? gridW(H - tabRoom()) : 0, band: sp.band }) : { kind: 'none' };
     if (!dash && on && p.kind !== 'none' && (list.length || door)) {
       dash = document.createElement('hk-side-pane');
       dash.setAttribute('mode', 'dash');
@@ -445,15 +462,32 @@
         var L0 = sp.side === 'left' ? menuLeft() : 0;
         s.top = '0'; s.bottom = '0'; s.width = p.w + 'px'; s.height = '';
         s.left = sp.side === 'left' ? L0 + 'px' : ''; s.right = sp.side === 'left' ? '' : '0';
+      } else if (up && p.kind === 'band' && p.at === 'top') {
+        // (AT THE TOP, 2026-11-28: under the screen's own top inset -- a notch, a status bar -- and over the page)
+        s.left = menuLeft() + 'px'; s.right = '0'; s.width = ''; s.bottom = ''; s.height = p.h + 'px';
+        s.top = 'env(safe-area-inset-top,0px)';
       } else if (up && p.kind === 'band') {
         // (above the tab bar, whose top it reads: hk-tabbar.js --hk-tabbar-top)
         s.left = menuLeft() + 'px'; s.right = '0'; s.width = ''; s.top = ''; s.height = p.h + 'px';
         s.bottom = 'var(--hk-tabbar-top,0px)';
       }
     }
-    publish(up && p.kind === 'side' ? sp.side : null, up && p.kind === 'side' ? p.w : 0, up && p.kind === 'band' ? p.h : 0);
-    // (a Home Grid takes the band off its own height: hk-layout.js --hk-pane-b)
-    bandRoom(up && p.kind === 'band' && !(grid && grid.isConnected) ? p.h : 0);
+    var top = up && p.kind === 'band' && p.at === 'top';
+    // HOME'S BAND, FROM ANY PAGE (2026-11-29, measured on the Kitchen tablet: Home waited beside the Pages screen at the
+    // window's height, and 0.83 s after it landed its band came and the whole grid shrank under it). A Home Grid takes its
+    // band's room as --hk-home-pane-b (or -t) -- there before Home is the page, so it waits beside one at the size it lands at.
+    // A band is a fixed height (place: no reads), and Home has one where its sections do.
+    var hb = 0, ht = false;
+    if (home) { if (up && p.kind === 'band') { hb = p.h; ht = top; } }
+    else if (g && wants(g.show, true) && (g.sections || []).length) {
+      var ph = place(W, H, { width: sp.width, menu: menuLeft(), band: sp.band });
+      if (ph.kind === 'band') { hb = ph.h; ht = ph.at === 'top'; }
+    }
+    homeBand(hb, ht);
+    publish(up && p.kind === 'side' ? sp.side : null, up && p.kind === 'side' ? p.w : 0, up && p.kind === 'band' ? p.h : 0, top);
+    // (a Home Grid takes the band off its own height and, at the top, starts under it: hk-layout.js --hk-pane-b / --hk-pane-t --
+    // so a swipe from Home to a page with no band lands with nothing of the page's own to move)
+    bandRoom(up && p.kind === 'band' && !(grid && grid.isConnected) ? p.h : 0, top);
     if (dash) dress(dash, dash.show({ list: list, place: p, side: sp ? sp.side : 'right', doorbell: door }));
     // UP, IT WAITS BESIDE NOTHING (2026-11-14, the Kitchen's tablet: left on the Pages screen, where the pane waits off
     // the screen beside Home's page, the idle return brought Home back under the screensaver -- no swipe, so no
@@ -567,7 +601,7 @@
     C = K.C; CAL = K.CAL; calLoad = K.calLoad; clientNow = K.clientNow; DRAWN_W = K.DRAWN_W; fit = K.fit; has = K.has;
     headsOn = K.headsOn; HkSidePane = K.HkSidePane; KINDS = K.KINDS; LOST = K.LOST; MAX = K.MAX; met = K.met; musicFlag = K.musicFlag;
     NOTES = K.NOTES; ORDER = K.ORDER; place = K.place; saverList = K.saverList; SEC = K.SEC; setting = K.setting;
-    shown = K.shown; SIZES = K.SIZES; TODO = K.TODO; todoAdd = K.todoAdd; todoCheck = K.todoCheck; todoOf = K.todoOf;
+    shown = K.shown; SIZES = K.SIZES; swapped = K.swapped; TODO = K.TODO; todoAdd = K.todoAdd; todoCheck = K.todoCheck; todoOf = K.todoOf;
     wants = K.wants; WIDTHS = K.WIDTHS;
   }
 
@@ -589,6 +623,8 @@
       // (where pages cross-fade: with its page, over the same time -- fade, above)
       fade: function (toPath, ms) { try { fade(toPath, ms); } catch (e) { /* not drawn */ } },
       room: function (toPath) { try { return roomFor(toPath); } catch (e) { return null; } },
+      // (does the page there bring the pane -- a band as a side pane: hk-pageswipe.js place, the pane waiting beside it)
+      comes: function (toPath) { try { return paneChange(toPath) < 0; } catch (e) { return false; } },
       navigationRoom: navigationRoom,
       // THE SETTINGS SLIDER'S DIM while it moves (hk-settings.js pvPaneDim): held a few seconds past the last move,
       // long enough for the saved setting to come back, then the setting's own again
@@ -607,14 +643,14 @@
         return el;
       },
       // what the screensaver shows: its sections now, from the screen's Side Pane
-      saverList: function (sp, c) { return shown(saverList(sp), function (s) { return has(c || clientNow(), s); }); },
+      saverList: function (sp, c) { c = c || clientNow(); return shown(saverList(sp), function (s) { return has(c, s); }, swapper(c)); },
       pane: paneOf,
       // A TO-DO LIST'S ITEMS, checked off and added to, as the pane's own section does (the Home Grid's To-do block)
       todo: { items: todoOf, check: todoCheck, add: todoAdd },
       sync: sync,
       previewHouse: function (on) { if (HOUSE === !!on) return; HOUSE = !!on; sync(); },
       // tests
-      _: { shown: shown, fit: fit, place: place, wants: wants, saverList: saverList, has: has, ringing: ringing, SEC: SEC, met: met, headsOn: headsOn,
+      _: { shown: shown, swapped: swapped, fit: fit, place: place, wants: wants, saverList: saverList, has: has, ringing: ringing, SEC: SEC, met: met, headsOn: headsOn,
            publish: publish, musicFlag: musicFlag, NOTES: NOTES, TODO: TODO, CAL: CAL, calLoad: calLoad, todoOf: todoOf, LOST: LOST }
     };
   });

@@ -1483,9 +1483,9 @@
         return (p && p.attributes && p.attributes.media_title) || 'Nothing Playing';
       }
       _artist(p) {
-        var a = (p && p.attributes) || {};
-        var artist = a.media_artist || '';
-        var album = a.media_album_name || a.media_album || '';
+        var a = (p && p.attributes) || {}, artist = a.media_artist || '';
+        var M = window.hkMusic, from = p && this.client && M && M.whereFrom ? M.whereFrom(this.client.states || {}, p.entity_id) : null;
+        var album = from || a.media_album_name || a.media_album || '';   // (music not Music Assistant's: where it comes from)
         return (artist && album) ? (artist + ' · ' + album) : (artist || album || '');
       }
 
@@ -1570,8 +1570,8 @@
       // configured speaker and serialises quick taps on the same player.
       _svc(command) {
         if (!this.client) return;
-        var player = this._res().player;
-        if (player) this._call('hk_frontend', 'music_transport', { player: player, command: command });
+        var player = this._res().player, data = { player: player, command: command }, M = window.hkMusic;
+        if (player) { if (M && M.claim) M.claim('music_transport', data); this._call('hk_frontend', 'music_transport', data); }   // (claim: hkMusic.settle)
       }
 
       // UP NEXT ON EXTRA LARGE: Music Assistant's queue (hk_music/queue, the integration's: {id, title, artist,

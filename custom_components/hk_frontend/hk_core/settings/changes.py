@@ -26,9 +26,11 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 import copy
+import datetime as _dt
 import re
 from typing import Any
 
+from .. import dishwasher as DW
 from .. import laundry as LA
 from .. import tv as TV
 from .. import vacuum_water as VW
@@ -738,21 +740,191 @@ CAL_KEYWORDS = 30
 CAL_EVENT_COLORS = 500
 
 
+GLYPH = re.compile(r"^(mdi|hk):[a-z0-9-]{1,60}$")
+
+
+def _glyph(v: Any) -> str | None:
+    """an icon's name (mdi:broom, hk:lightbulb), or none."""
+    if v in (None, ""):
+        return None
+    if not isinstance(v, str) or not GLYPH.match(v):
+        raise Invalid("icon")
+    return v
+
+
 def _calendar_keywords(v: Any) -> list[dict[str, str]]:
-    """[{word, color}]: a word (1-40 characters) and a pill colour each."""
+    """[{word, color, glyph?}]: a word (1-40 characters), a pill color and perhaps a glyph each (2026-11-29: "add glyphs")."""
     if not isinstance(v, list) or len(v) > CAL_KEYWORDS:
         raise Invalid("list")
     out: list[dict[str, str]] = []
     for one in v:
-        if not isinstance(one, dict) or set(one) - {"word", "color"}:
+        if not isinstance(one, dict) or set(one) - {"word", "color", "glyph"}:
             raise Invalid("choice")
         word, color = one.get("word"), one.get("color")
         if not isinstance(word, str) or not 0 < len(word.strip()) <= 40:
             raise Invalid("text")
         if color not in PILL_COLORS:
             raise Invalid("choice")
-        out.append({"word": word.strip(), "color": color})
+        kw = {"word": word.strip(), "color": color}
+        glyph = _glyph(one.get("glyph"))
+        if glyph:
+            kw["glyph"] = glyph
+        out.append(kw)
     return out
+
+
+# AN EVENT'S MARKS (2026-11-29, the owner: "add calendar events and mark them as chores...add glyphs"): by its series'
+# key (eventKey: "uid:..." / "title:..."), {chore?: true, glyph?}; and the chores done, a day's occurrence each
+# ("<key>@YYYY-MM-DD"), kept a fortnight (calendar/mark prunes the older)
+CAL_MARKS = 500
+CAL_DONE = 1000
+OCCURRENCE = re.compile(r"^(uid|title):.{1,220}@\d{4}-\d{2}-\d{2}$")
+
+
+def calendar_event_marks(v: Any) -> dict[str, dict[str, Any]]:
+    if not isinstance(v, dict) or len(v) > CAL_MARKS:
+        raise Invalid("list")
+    out: dict[str, dict[str, Any]] = {}
+    for k, m in v.items():
+        if not isinstance(k, str) or not k.startswith(("uid:", "title:")) or len(k) > 240:
+            raise Invalid("choice")
+        if not isinstance(m, dict) or set(m) - {"chore", "glyph"}:
+            raise Invalid("choice")
+        one: dict[str, Any] = {}
+        if m.get("chore") is True:
+            one["chore"] = True
+        glyph = _glyph(m.get("glyph"))
+        if glyph:
+            one["glyph"] = glyph
+        if one:
+            out[k] = one
+    return out
+
+
+def calendar_mark(cal: dict[str, Any], msg: dict[str, Any], today: str) -> dict[str, Any]:
+    """calendar/mark (both hosts): with `day`, that day's chore done or not (``done``), the done list kept to the last
+    fortnight (``today``: YYYY-MM-DD); else the event's marks set -- ``chore`` (true or false) and ``glyph`` (a name, or
+    none) -- an event with neither left out. -> the settings changes to apply."""
+    key = msg.get("key")
+    if not isinstance(key, str) or not key.startswith(("uid:", "title:")) or not 5 <= len(key) <= 240:
+        raise Invalid("choice")
+    if "day" in msg:
+        day = msg.get("day")
+        if not isinstance(day, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+            raise Invalid("date")
+        y, m, d = (int(x) for x in today.split("-"))
+        oldest = (_dt.date(y, m, d) - _dt.timedelta(days=14)).isoformat()
+        done = [k for k in (cal.get("chores_done") or []) if k.rsplit("@", 1)[-1] >= oldest and k != key + "@" + day]
+        if msg.get("done") is True:
+            done.append(key + "@" + day)
+        return {"calendar.chores_done": done[-CAL_DONE:]}
+    marks = dict(cal.get("event_marks") or {})
+    one = dict(marks.get(key) or {})
+    if "chore" in msg:
+        if msg["chore"] is True:
+            one["chore"] = True
+        else:
+            one.pop("chore", None)
+    if "glyph" in msg:
+        g = _glyph(msg["glyph"])
+        if g:
+            one["glyph"] = g
+        else:
+            one.pop("glyph", None)
+    if one:
+        marks[key] = one
+    else:
+        marks.pop(key, None)
+    return {"calendar.event_marks": marks}
+
+
+def calendar_chores_done(v: Any) -> list[str]:
+    if not isinstance(v, list) or len(v) > CAL_DONE:
+        raise Invalid("list")
+    out: list[str] = []
+    for k in v:
+        if not isinstance(k, str) or not OCCURRENCE.match(k):
+            raise Invalid("choice")
+        if k not in out:
+            out.append(k)
+    return out
+
+
+# THE FAMILY CALENDAR (2026-11-29, the owner: "We have 1 family calendar...and we leverage Keywords to assign the
+# appropriate color ... the ability to add people via keyword and assign a color ... pull the people from HA for the
+# avatars"): its people, each a name, a color, the words in an event's title that make it theirs, perhaps a Home
+# Assistant person (their picture), the calendars that are theirs whole, and their chores' to-do list.
+CAL_PEOPLE = 12
+CAL_PERSON_ID = re.compile(r"^[a-z0-9_]{1,24}$")
+
+
+def _calendar_people(v: Any) -> list[dict[str, Any]]:
+    if v in (None, ""):
+        return []
+    if not isinstance(v, list) or len(v) > CAL_PEOPLE:
+        raise Invalid("list")
+    words, ents, todo, out, ids = _list_of_words(10), _entities("calendar"), _entity("todo"), [], set()
+    person = _entity("person")
+    for one in v:
+        if not isinstance(one, dict) or set(one) - {"id", "name", "color", "person", "keywords", "calendars", "chores"}:
+            raise Invalid("choice")
+        pid, name, color = one.get("id"), one.get("name"), one.get("color")
+        if not isinstance(pid, str) or not CAL_PERSON_ID.match(pid) or pid in ids:
+            raise Invalid("choice")
+        if not isinstance(name, str) or not 0 < len(name.strip()) <= 40:
+            raise Invalid("text")
+        if color not in PILL_COLORS:
+            raise Invalid("choice")
+        ids.add(pid)
+        p: dict[str, Any] = {"id": pid, "name": name.strip(), "color": color, "keywords": words(one.get("keywords"))}
+        for key, check in (("person", person), ("chores", todo)):
+            got = check(one.get(key))
+            if got:
+                p[key] = got
+        cals = ents(one.get("calendars"))
+        if cals:
+            p["calendars"] = cals
+        out.append(p)
+    return out
+
+
+def _list_of_words(limit: int) -> Callable[[Any], list[str]]:
+    """[word]: up to `limit` words of 1-40 characters, each once (any case)."""
+    def check(v: Any) -> list[str]:
+        if v in (None, ""):
+            return []
+        if not isinstance(v, list) or len(v) > limit:
+            raise Invalid("list")
+        out: list[str] = []
+        for w in v:
+            if not isinstance(w, str) or not 0 < len(w.strip()) <= 40:
+                raise Invalid("text")
+            if w.strip().lower() not in [x.lower() for x in out]:
+                out.append(w.strip())
+        return out
+    return check
+
+
+def _calendar_countdowns(v: Any) -> dict[str, Any]:
+    """{words, days}: an event whose title has a word counts down, when it is at most `days` away."""
+    if not isinstance(v, dict) or set(v) - {"words", "days"}:
+        raise Invalid("choice")
+    days = v.get("days", 120)
+    if isinstance(days, bool) or not isinstance(days, int) or not 7 <= days <= 366:
+        raise Invalid("range")
+    return {"words": _list_of_words(10)(v.get("words")), "days": days}
+
+
+def _calendar_hours(v: Any) -> list[int]:
+    """[from, to]: the hours a timeline shows, at least six of them."""
+    if (not isinstance(v, list) or len(v) != 2 or any(isinstance(x, bool) or not isinstance(x, int) for x in v)
+            or not 0 <= v[0] < v[1] <= 24 or v[1] - v[0] < 6):
+        raise Invalid("choice")
+    return [v[0], v[1]]
+
+
+CAL_VIEWS = ("month", "week", "day", "days", "people")
+CAL_WEEK_STYLES = ("columns", "rows")
 
 
 def calendar_event_colors(v: Any) -> dict[str, str]:
@@ -775,6 +947,16 @@ def _tv(check: Callable[[Any], Any]) -> Callable[[Any], Any]:
         try:
             return check(v)
         except TV.Invalid as err:
+            raise Invalid(err.code) from None
+    return run
+
+
+def _dishwasher(check: Callable[[Any], Any]) -> Callable[[Any], Any]:
+    """Accessories -> Dishwasher (hk_core/dishwasher.py): its own checks, their codes as this page's."""
+    def run(v: Any) -> Any:
+        try:
+            return check(v)
+        except DW.Invalid as err:
             raise Invalid(err.code) from None
     return run
 
@@ -808,6 +990,8 @@ HOUSE: dict[str, Callable[[Any], Any]] = {
     "features.vacuum_script": _entity("script"),
     "features.laundry": _laundry(LA.machines),
     "features.laundry_clear": _laundry(LA.clear_after),
+    "features.dishwasher": _dishwasher(DW.dishwashers),
+    "features.dishwasher_clear": _dishwasher(DW.clear_after),
     "features.tv_sets": _tv(TV.tv_sets),
     "features.tv_apps": _tv(TV.favorites),
     "features.tv_show": _tv(TV.show),
@@ -826,6 +1010,21 @@ HOUSE: dict[str, Callable[[Any], Any]] = {
     "calendar.colors": _calendar_colors,
     "calendar.keywords": _calendar_keywords,
     "calendar.event_colors": calendar_event_colors,
+    "calendar.people": _calendar_people,
+    "calendar.event_marks": calendar_event_marks,
+    "calendar.chores_done": calendar_chores_done,
+    "calendar.countdowns": _calendar_countdowns,
+    "calendar.meals": _entity("calendar"),
+    # (2026-11-29, the owner: "add meals via a meal keyword ... Dinner, lunch, breakfast ... a Chore keyword too ... we only manage
+    # one calendar"): an event whose name has one of these words is a meal, or a chore, in whichever calendar it is
+    "calendar.meal_words": _list_of_words(10),
+    "calendar.chore_words": _list_of_words(10),
+    # (2026-11-29, the owner: "Show On Main Calendar", per keyword): the words whose events stay off the Calendar page and its
+    # blocks -- a keyword's, a meal word's, a chore word's -- shown on the Meals and Chores blocks instead
+    "calendar.off_main": _list_of_words(40),
+    "calendar.view": _choice(CAL_VIEWS),
+    "calendar.week_style": _choice(CAL_WEEK_STYLES),
+    "calendar.hours": _calendar_hours,
     "look.glass": _choice(S.GLASS),
     "look.flat": _bool,
     "look.flat_theme": _choice(FLAT_THEMES),
@@ -849,6 +1048,7 @@ HOUSE: dict[str, Callable[[Any], Any]] = {
     "look.photos": _photos,
     "look.saver": _saver_options,
     "look.browse_view": _browse_view,
+    "look.music_player": _choice(("full", "compact")),
     "look.page_pills": _page_pills,
     "look.page_accents": _page_accents,
     "look.flat_colors": lambda v: {**S.FLAT_COLORS_DEFAULT, **_flat_colors(v)},
@@ -979,7 +1179,7 @@ def _pane_group(name: str) -> Callable[[Any], Any]:
     def check(v: Any) -> Any:
         got = S.pane_group(name, v, strict=True)
         if got is None:
-            raise Invalid("choice" if name in ("side", "width") else "range" if name == "dim" else "bool" if name in ("doorbell", "headings", "saver_headings") else "side_pane")
+            raise Invalid("choice" if name in ("side", "width", "band") else "range" if name == "dim" else "bool" if name in ("doorbell", "headings", "saver_headings") else "side_pane")
         return got
     return check
 
@@ -1306,6 +1506,8 @@ def _home_grid(v: Any) -> dict[str, Any] | None:
 BOARD: dict[str, Callable[[Any], Any]] = {
     "menu": _choice(S.BOARD_MENUS),
     "home_style": _choice(HG.HOME_STYLES),
+    # HOMEVIEW PAGES (phase 36): the Apple HomeView's own pages on any device -- a computer's look at them
+    "homeview_pages": _bool,
     "home_grid": _home_grid,
     "phone_header": _choice(S.BOARD_PHONE),
     "chips_custom": _chip_keys,
@@ -1661,7 +1863,13 @@ def apply_board(data: Mapping[str, Any], changes: Mapping[str, Any]
     if "menu_custom" in clean:
         # an older page's Same as All Screens switch: every menu setting, or none
         clean.setdefault("menu_own", list(S.MENU_KEYS) if clean.pop("menu_custom") else [])
-    out = S.board({**dict(data), **clean})
+    merged = {**dict(data), **clean}
+    # (an old Opens On: Pages reads as Home Style: Launcher -- dashboard_rules -- until a Home Style is chosen: the
+    # choice wins, and the old field goes with it)
+    ps_was = merged.get("pages_screen")
+    if "home_style" in clean and isinstance(ps_was, Mapping) and "opens" in ps_was:
+        merged["pages_screen"] = {k: v for k, v in ps_was.items() if k != "opens"}
+    out = S.board(merged)
     if "home_grid" not in clean and "home_grid" in data:
         # a save that doesn't touch the grid keeps it as stored: board() reads it the tolerant way (a block or
         # option this build doesn't know is left out), and storing THAT would delete it for good

@@ -8,13 +8,13 @@
   'use strict';
   (window.hkStrategyParts = window.hkStrategyParts || {})['hk-strategy-views'] = function (K) {
     var accName = K.accName, added = K.added, areaOf = K.areaOf, boardOf = K.boardOf, cameraStrip = K.cameraStrip,
-        cardsReady = K.cardsReady, categoryPages = K.categoryPages, catPlace = K.catPlace, clientOf = K.clientOf,
+        cardsReady = K.cardsReady, categoryPages = K.categoryPages, catPlace = K.catPlace, climateMembers = K.climateMembers, clientOf = K.clientOf,
         COL2 = K.COL2, column = K.column, customPages = K.customPages, customView = K.customView, dashSeg = K.dashSeg,
         dockCard = K.dockCard, energyLinks = K.energyLinks, energyView = K.energyView, favorites = K.favorites,
         firstOf = K.firstOf, fold = K.fold, friendly = K.friendly, fullName = K.fullName, gridReady = K.gridReady,
         guarded = K.guarded, HEADER_H = K.HEADER_H, headerGrid = K.headerGrid, headerOn = K.headerOn,
         headerOpts = K.headerOpts, hidden = K.hidden, hkSaver = K.hkSaver, homeGridView = K.homeGridView,
-        houseBattery = K.houseBattery, houseCameras = K.houseCameras, inputs = K.inputs, inventory = K.inventory,
+        houseBattery = K.houseBattery, houseCameras = K.houseCameras, cameraParts = K.cameraParts, inputs = K.inputs, inventory = K.inventory,
         kioskOf = K.kioskOf, kioskTheme = K.kioskTheme, listOf = K.listOf, mediaBar = K.mediaBar,
         MUSIC_PAGE = K.MUSIC_PAGE, musicConfigured = K.musicConfigured, named = K.named, nameOf = K.nameOf,
         onlyPages = K.onlyPages, overlay = K.overlay, ownOrder = K.ownOrder, pageRow = K.pageRow,
@@ -242,15 +242,17 @@
       // desktop Safari).
       if (hasCams) {
         pages.cameras = view({ title: 'Cameras', path: 'cameras', subview: true, icon: 'mdi:camera', menu: 'top',
-          sky_variant: 'cameras', background: '#080a0e', cards: [titleBar('Cameras'), column([{
+          sky_variant: 'cameras', background: '#080a0e', cards: [titleBar('Cameras'), pageRow('cameras', opts), column([{
             type: 'custom:hk-grid-card',
             // the house's gap both ways and no margins of their own, so the
             // tiles sit on the page's edges as every plate does (DESIGN.md
             // "Page edges"; their default 4 px put them 4 px in)
             layout: { 'grid-template-columns': 'var(--hk-cameras, repeat(3, minmax(0, 1fr)))', 'grid-column-gap': TL().gridGap + 'px',
                       'grid-row-gap': TL().gridGap + 'px', 'card-margin': '0px', margin: '0px', padding: '0px' },
+            // each tile its camera's name and what its device detects (hk-cameras.js: the badge over the picture)
             cards: cams.map(function (id) {
-              return { type: 'custom:hk-camera-live-card', entity: id, aspect_ratio: '16x9', fit_mode: 'cover' };
+              var cp = cameraParts(client, id);
+              return { type: 'custom:hk-camera-live-card', entity: id, aspect_ratio: '16x9', fit_mode: 'cover', name: cp.name, motion: cp.motion };
             }) }])] });
       }
 
@@ -301,10 +303,14 @@
         // keypad's height; then the locks and garage doors, full width. The
         // keypad's column is 360 (the iPad band and a phone: --hk-sec-cols).
         var entries = inv.doors.concat(inv.windows, inv.garage);
-        var keypad = { type: 'custom:hk-alarm-keypad-card', entity: alarm, boxed: true, entries: entries };
+        // UPRIGHT (2026-11-29, the owner: "read at the top, touch at the bottom"): on a screen held upright the keypad is the page's
+        // last card, a box a gutter above the tab bar (the twin below, `dock: 'foot'`), and this one, `dock: 'top'`, draws nothing
+        var keypad = { type: 'custom:hk-alarm-keypad-card', entity: alarm, boxed: true, entries: entries, dock: 'top' };
         var top = headerOn('security')
           ? { type: 'custom:hk-grid-card', cards: [keypad, { type: 'custom:hk-security-overview-card', alarm: alarm,
-                locks: inv.locks, doors: inv.doors, windows: inv.windows, garage: inv.garage, leaks: inv.leaks || [] }],
+                locks: inv.locks, doors: inv.doors, windows: inv.windows, garage: inv.garage, leaks: inv.leaks || [],
+                // (held upright the keypad above leaves its cell: the house and its activity take the row, hk-responsive.css)
+                view_layout: { 'grid-column': 'var(--hk-sec-over, auto)' } }],
               // (368: the keypad's 360 box and its 4 px side margins)
               layout: { 'grid-template-columns': 'var(--hk-sec-cols, 368px minmax(0, 1fr))', 'grid-column-gap': (TL().gridGap - 8) + 'px',
                         'grid-row-gap': '0px', 'place-items': 'stretch', margin: '0px', padding: '0px' } }
@@ -314,6 +320,10 @@
         topCol.layout = Object.assign({}, topCol.layout, { margin: '0px -4px' });
         var scards = [titleBar('Security'), pageRow('security', opts), topCol];
         if (guards.length) scards.push(section('Locks', guards));
+        // (held upright, nothing more under the locks: the keypad docked at the foot covers the page's end, and the cameras, doors
+        // and windows once there went unseen behind it -- 2026-11-29, the owner: "we could probably get rid of the doors and windows
+        // and cameras sections")
+        scards.push({ type: 'custom:hk-alarm-keypad-card', entity: alarm, boxed: true, entries: entries, dock: 'foot', view_layout: COL2 });
         pages.security = view({ title: 'Security', path: 'security', subview: true, icon: 'mdi:lock',
           sky_variant: 'security', background: '#161823', cards: scards });
       }
@@ -321,14 +331,20 @@
       // WATER (2026-10-16, PLAN-2026-10-16-utility-pages.md): the status row;
       // the header -- the day's water from the Energy settings' meter beside
       // the main supply valve -- then any other valves, then the leak sensors
-      // room by room. A quiet sensor's "No Report" is how these sensors are
-      // between events (the user, 2026-10-16), so it is said plainly in its
-      // tile and never raised as a warning; a leak is the tile's red.
+      // room by room. A quiet sensor's `unknown` is how these sensors are
+      // between events (the user, 2026-10-16): its tile says Dry (2026-11-29,
+      // "they just don't update this status unless they detect water"), never
+      // a warning; a leak is the tile's red.
+      //
+      // WITH FLOWPRINT (phase 38, docs/phase38/PLAN.md): the header's day is Flowprint's (its hours by kind, Where It Went), the
+      // supply card says its leak checks, and the fixtures it keeps are a section per room before the leak sensors, Everything
+      // Else (its Other) last. Found in the registries (hk-water.js), never by walking the states.
       var valves = inv.valves || [];
-      if (opts.pages !== false && ((inv.leaks && inv.leaks.length) || valves.length)) {
+      var fp = window.hkWater ? window.hkWater.find(client) : { main: null, fixtures: [], other: null, checks: [], review: null };
+      if (opts.pages !== false && ((inv.leaks && inv.leaks.length) || valves.length || fp.main)) {
         var wet = {};
-        inv.leaks.forEach(function (id) { wet[id] = true; });
-        var byRoom = roomsWith(client, Object.assign({}, opts, { include_entities: [].concat(opts.include_entities || [], inv.leaks) }),
+        (inv.leaks || []).forEach(function (id) { wet[id] = true; });
+        var byRoom = roomsWith(client, Object.assign({}, opts, { include_entities: [].concat(opts.include_entities || [], inv.leaks || []) }),
                                function (id) { return !!wet[id]; });
         // THE MAIN SUPPLY: the water valve named for it (main, supply,
         // shut-off), else the only one -- unless that one waters a garden
@@ -344,20 +360,46 @@
           // the usage card leaves itself out when no water meter is set up
           var wday = { type: 'custom:hk-water-day-card', height: HEADER_H, view_layout: supply ? SPAN2 : SPAN_ALL };
           if (hw.meter) wday.meter = hw.meter;
-          wcards.push(headerGrid([wday]
-            .concat(supply ? [{ type: 'custom:hk-water-supply-card', entity: supply, height: HEADER_H, view_layout: SPAN1 }] : [])));
+          if (fp.main) { wday.flowprint = fp.main; if (fp.review) wday.review = fp.review; if (fp.now) wday.now = fp.now; }
+          var wsup = { type: 'custom:hk-water-supply-card', entity: supply, height: HEADER_H, view_layout: SPAN1 };
+          if (fp.checks.length) wsup.checks = fp.checks;
+          wcards.push(headerGrid([wday].concat(supply ? [wsup] : [])));
         }
         var others = valves.filter(function (id) { return !headerOn('water') || id !== supply; });
         // (a chosen supply that is a switch, not one of the valves, too)
         if (!headerOn('water') && supply && valves.indexOf(supply) < 0) others.unshift(supply);
         if (others.length) wcards.push(section('Valves', others.map(function (id) { return tileFor(client, id, fullName(client, id)); })));
+        // FLOWPRINT'S FIXTURES: a section per room in the house's room order (its names, A to Z, after), the room off each name;
+        // a room's leak sensors join its fixtures' section (one Kitchen, not two)
+        var fxSec = {}, fxRest = [];
+        if (fp.fixtures.length) {
+          var W = window.hkWater, fxRooms = {}, loose = [];
+          fp.fixtures.forEach(function (id) {
+            var f = W.fixture(client, id);
+            if (f.room) (fxRooms[f.room] = fxRooms[f.room] || []).push(id); else loose.push(id);
+          });
+          var known = rooms(client, opts).map(function (r) { return r.name; });
+          var rank = function (n) { var i = known.indexOf(n); return i < 0 ? known.length : i; };
+          Object.keys(fxRooms).sort(function (x, y) { return (rank(x) - rank(y)) || x.localeCompare(y); }).forEach(function (room) {
+            fxSec[room] = fxRooms[room].sort(function (x, y) { return W.fixture(client, x).short.localeCompare(W.fixture(client, y).short); })
+              .map(function (id) { return W.tile(client, id); });
+            wcards.push(section(room, fxSec[room]));
+          });
+          fxRest = loose.concat(fp.other ? [fp.other] : []).map(function (id) {
+            var t = W.tile(client, id);
+            return id === fp.other ? Object.assign(t, { name: 'Other' }) : Object.assign(t, { name: W.fixture(client, id).name });
+          });
+        }
         byRoom.forEach(function (r) {
-          wcards.push(section(r.name, r.entities.map(function (id) {
+          var tiles = r.entities.map(function (id) {
             return placed({ type: 'custom:hk-tile-card', entity: id, name: friendly(client, id, r.name), icon: 'hk:water',
                             icon_states: { on: 'hk:water-alert' }, icon_color: 'red', off_icon_color: 'blue', label_mode: 'leak' },
                           catPlace(r, 'Water', 'water'));
-          })));
+          });
+          if (fxSec[r.name]) Array.prototype.push.apply(fxSec[r.name], tiles);
+          else wcards.push(section(r.name, tiles));
         });
+        if (fxRest.length) wcards.push(section('Everything Else', fxRest));
         pages.water = view({ title: 'Water', path: 'water', subview: true, icon: 'mdi:water', sky_variant: 'water',
           background: '#0c1526', cards: wcards });
       }
@@ -405,9 +447,11 @@
       out = out.filter(function (v) { return play.indexOf(v) < 0 && browse.indexOf(v) < 0; });
       var KEY = { weather: 'weather', calendar: 'calendar', cameras: 'cameras', live_tv: 'live_tv', security: 'security',
                   doors_windows: 'doors-windows', climate: 'climate', lights: 'lights', timers: 'timers',
-                  vacuums: 'vacuums', water: 'water', energy: 'energy', power: 'power', timeline: 'timeline' };
+                  vacuums: 'vacuums', laundry: 'laundry', water: 'water', energy: 'energy', power: 'power',
+                  timeline: 'timeline' };
       var order = picked.length ? picked : ['weather', 'calendar', 'cameras', 'live_tv', 'security', 'doors_windows', 'climate',
-                                            'lights', 'timers', 'vacuums', 'music', 'water', 'energy', 'power', 'timeline', 'rooms'];
+                                            'lights', 'timers', 'vacuums', 'laundry', 'music', 'water', 'energy', 'power', 'timeline',
+                                            'rooms'];
       var browsePlaced = order.indexOf('browse') >= 0;
       var mine = listOf(b, 'custom_pages');
       order.forEach(function (k) {
@@ -468,6 +512,33 @@
           trigger: [{ condition: 'flag', flag: 'hk-music-mini' }].concat(dockBar.trigger) });
         out.forEach(function (v) {
           if (v && MUSIC_PAGE[v.path] && Array.isArray(v.cards)) v.cards = v.cards.concat([dockCard(musicBar)]);
+        });
+      }
+      // AN APPLE HOMEVIEW'S APPS (docs/phase36/PLAN.md, 2026-11-26, the owner: "instead of forcing our existing pages to fit ...
+      // It needs to look and function like it belongs on the homeview"): on a HomeView's own Safari (web/shim/homeview.js; not the
+      // iPhone app's car screen), each page its Apps screen opens is drawn by a HomeView page card (cards/hk-hv-*.js), handed the
+      // cards built above as `src`. It reads its accessories -- which, in what order, under which room, named and drawn how --
+      // from them, so what a page shows stays this build's decision; only how it is laid out is the HomeView's. Every other
+      // device, and every page not listed, keeps the page as it is.
+      // (HomeView Pages, the screen's option: the same pages on any other device -- a computer's look at them; the kit frames
+      // them at the HomeView's own width there)
+      var hv = window.hkHomeView;
+      if (hv ? !hv.car : b.homeview_pages === true) {
+        var HV_TAG = { lights: 'lights', climate: 'climate', 'doors-windows': 'doors', water: 'water', security: 'security',
+                       timers: 'timers', vacuums: 'vacuums', laundry: 'laundry', cameras: 'cameras', 'live-tv': 'tv', playmusic: 'music',
+                       energy: 'energy', weather: 'weather', calendar: 'calendar', timeline: 'timeline' };
+        out = out.map(function (v) {
+          var tag = !v || !Array.isArray(v.cards) ? null : v === pwv ? 'power' : HV_TAG[v.path];
+          if (!tag) return v;
+          var extra = {};
+          // (what the page's own cards don't carry: Lights' scenes, the screen's own; Climate's readings, the status row's)
+          if (tag === 'lights') extra.scenes = listOf(b, 'scenes').filter(function (id) { return /^(scene|script|input_button)\./.test(id) && client.states[id]; });
+          if (tag === 'climate') extra.readings = guarded('the HomeView Climate readings', function () { return climateMembers(client, opts); }) || {};
+          if (tag === 'weather') extra.weather = weather;
+          var card = { type: 'custom:hk-hv-' + tag + '-card', page: v.path, title: v.title, src: v.cards, extra: extra };
+          // (no card margin of its own: the page's frame sets every edge -- DESIGN.md "Exact gaps")
+          return Object.assign({}, v, { cards: [column([card], { layout: { 'grid-template-columns': 'minmax(0, 1fr)', 'grid-column-gap': '0px',
+            'grid-row-gap': '0px', 'card-margin': '0px', margin: '0px', padding: '0px' } })] });
         });
       }
       return out;

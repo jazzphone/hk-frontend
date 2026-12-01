@@ -86,12 +86,54 @@
         var a = st.attributes || {};
         return st.state !== 'playing' && a.media_title === 'com.apple.tvairplayd' && !a.media_artist;
       }
-      // the AirPlay session a speaker's stream is part of (`apple-device://<player>/<session>::STREAM`), else null
-      function session(st) {
-        var m = /^apple-device:\/\/[^/]+\/(.+?)(?:::STREAM)?$/.exec(String(((st && st.attributes) || {}).media_content_id || ''));
-        return m ? m[1] : null;
+      // The receiver's advertised group, independent of its current media item.
+      function airplayGroup(st) {
+        if (!st || (st.state !== 'playing' && st.state !== 'paused')) return null;
+        var gid = (st.attributes || {}).airplay_group_id;
+        return typeof gid === 'string' && gid.trim() ? gid.trim().toUpperCase() : null;
       }
       function active(st) { return !!st && !ignored(st) && !leftover(st) && (st.state === 'playing' || st.state === 'paused' || held(st)); }
+      // MUSIC THAT ISN'T MUSIC ASSISTANT'S (2026-11-25; the same rules as hk_core/music/airplay.py `outside` and
+      // `where_from`): a speaker playing its own app (a HomeView's Music app) or AirPlay from a device. Music Assistant
+      // can't send it to other rooms, so no picker offers to (`outside` on the context; the engine refuses too), and the
+      // players say where it comes from (`from`): "Music on Living Room HomeView", "AirPlay from Living Room HomeView"
+      // on the rooms it sends to, "AirPlay" from a device that is no speaker of the house (an iPhone).
+      var MA_APP = 'music_assistant', RECEIVER_APPS = ['com.apple.TVAirPlay', 'com.apple.tvairplayd'];
+      function outside(st) {
+        var a = (st && st.attributes) || {};
+        if (airplayGroup(st) || /^apple-device:\/\/[^/]+\/.+/.test(a.media_content_id || '')) return true;
+        return typeof a.app_id === 'string' && a.app_id !== '' && a.app_id !== MA_APP;
+      }
+      function ownApp(a) { return !!a.app_id && RECEIVER_APPS.indexOf(a.app_id) < 0 && a.app_id !== MA_APP; }
+      function appName(a) {
+        var s = typeof a.source === 'string' ? a.source.trim() : '';
+        return s || String(a.app_id || '').split('.').pop() || 'An app';
+      }
+      // {app, sender, own}: the app's name and the speaker sending (null: no speaker of the house, an iPhone); own when the
+      // player itself plays its own app. null for Music Assistant's own music.
+      function origin(states, player) {
+        var st = states[player], a = (st && st.attributes) || {};
+        if (!st || (st.state !== 'playing' && st.state !== 'paused') || !outside(st)) return null;
+        if (ownApp(a)) return { app: appName(a), sender: player, own: true };
+        var gid = airplayGroup(st);
+        var by = gid ? rooms().filter(function (o) {
+          var os = states[o.entity];
+          return o.entity !== player && airplayGroup(os) === gid && ownApp(os.attributes || {});
+        }) : [];
+        return { app: 'AirPlay', sender: by.length === 1 ? by[0].entity : null, own: false };
+      }
+      // the sending speaker by its own name ("Living Room HomeView"), not its room's: a room can have two speakers (2026-11-26,
+      // the owner: "It's living room homeview not homepod")
+      function speakerName(states, e) {
+        var a = (states[e] && states[e].attributes) || {};
+        return (typeof a.friendly_name === 'string' && a.friendly_name.trim()) || nameOf(e);
+      }
+      function whereFrom(states, player) {
+        var o = origin(states, player);
+        if (!o) return null;
+        if (!o.sender) return o.app;
+        return o.app + (o.own ? ' on ' : ' from ') + speakerName(states, o.sender);
+      }
       // MUSIC STOPPED AFTER A PAUSE (2026-11-01, hk_core/music/resume.py): Music
       // Assistant stops a queue paused for 30 s, keeping its song and where it
       // was; the integration lists those players (`resumable`), and they read
@@ -146,22 +188,30 @@
             return known(e) && !isGroup(e) && !ignored(states[e]);
           });
           var members = gm.length > 1 ? gm : [r.entity];
-          // ONE AIRPLAY SESSION, ONE THING PLAYING (2026-11-20, hk_core/music/airplay.py): a HomeView or an iPhone
-          // AirPlaying to the HomePods is a player each to Music Assistant, no group -- but every one of them names
-          // the same session. Its rooms are one context, `airplay`: drawn as a group, Play / Pause sent to each of
-          // them (the engine), and its rooms changed only on the device sending
-          var sid = members.length === 1 ? session(st) : null;
-          if (sid) {
+          // Native AirPlay rooms share an advertised group. MA groups use group_members above.
+          var gid = members.length === 1 ? airplayGroup(st) : null;
+          if (gid) {
             rooms().forEach(function (o) {
               var os = states[o.entity];
-              if (o.entity !== r.entity && !seen[o.entity] && active(os) && session(os) === sid) members.push(o.entity);
+              if (o.entity !== r.entity && !seen[o.entity] && active(os) && airplayGroup(os) === gid) members.push(o.entity);
             });
           }
           members.forEach(function (m) { seen[m] = 1; });
           var lead = members[0];
           var c = ctx(lead, members.length > 1 ? 'group' : 'room', members, states[lead] || st);
-          if (sid && members.length > 1) c.airplay = true;
+          if (gid && members.length > 1) c.airplay = true;
           else if (members.length > 1) { var pre = presetOf(members); if (pre) c.preset = pre.name; }
+          // (the sending speaker's own line when it is one of them: an AirPlay session led by a room it sends to)
+          var sender = members.filter(function (m) { return states[m] && ownApp(states[m].attributes || {}); })[0];
+          // ...and it leads the session's rooms: "Living Room + 12", where the music comes from (2026-11-26, the owner's
+          // screenshot read "Kitchen + 12" for the Living Room HomeView's music). A session's Play / Pause is every room's
+          if (gid && sender && members.length > 1 && members[0] !== sender) {
+            members.splice(members.indexOf(sender), 1); members.unshift(sender);
+            c = ctx(sender, 'group', members, states[sender] || st); c.airplay = true;
+          }
+          c.origin = origin(states, sender || lead);
+          c.outside = c.origin !== null;
+          c.from = whereFrom(states, sender || lead);
           out.push(c);
         });
         return out;
@@ -170,7 +220,7 @@
       // AirPlay session (contexts' `airplay`, 2026-11-20: a HomeView AirPlaying to every HomePod read "Guest Bedroom")
       function together(client, st) {
         var g = fold(((st && st.attributes) || {}).group_members || []);
-        if (g.length > 1 || !session(st)) return g;
+        if (g.length > 1 || !airplayGroup(st)) return g;
         var c = contexts(client).filter(function (x) { return x.airplay && x.members.indexOf(st.entity_id) >= 0; })[0];
         return c ? c.members.slice() : g;
       }
@@ -307,6 +357,79 @@
         if (focus.key === key && focus.hold) { focus.hold = 0; emit(); }
       }
 
+      // A REQUEST'S REAL OUTCOME (2026-11-26, hk_core/music/requests.py). From a Home Assistant screen a request goes over
+      // the link, which answers within 8 s: a slow one (18 speakers starting after Music Assistant restarted) comes back
+      // {ok, pending, request}. That is "not yet", never "it played": settle() holds the request until the music feed
+      // carries its outcome ({ok, message?, superseded?, leader?}), so a screen's "Starting..." lasts as long as the start
+      // does, a step chained after it (a library item's other rooms) waits for the item to play, and a failure says why.
+      // On Mantel's own page an answer is never pending and settle() hands it back as it came.
+      //
+      // A NEWER REQUEST FOR THE SAME ROOMS supersedes an older one, as the engine decides it: each request claims its
+      // rooms when it is sent, and an answer for rooms a later request has claimed comes back `stale` (with
+      // response.superseded): its caller shows nothing of it and leaves the screen's focus alone.
+      var UNCONFIRMED = 'It has not been confirmed yet.';
+      var WAIT_MS = 60000, claimSeq = 0, claimed = {};
+      function requestRooms(service, data) {
+        data = data || {};
+        var list = null;
+        if (service === 'music_play') list = data.rooms;
+        else if (service === 'music_transfer') list = (data.rooms || []).concat(data.source ? [data.source] : []);
+        else if (service === 'music_stop') list = data.rooms && data.rooms.length ? data.rooms : rooms().map(function (s) { return s.entity; });
+        else if (service === 'music_play_media') list = data.player ? [data.player].concat(data.rooms || []) : null;
+        else if (service === 'music_transport') list = data.player && !/^volume_/.test(String(data.command)) ? [data.player] : null;
+        return Array.isArray(list) && list.length ? fold(list) : null;
+      }
+      // {n, rooms, lead} for a request that takes rooms (a volume change takes none), else null. `lead` is what its own
+      // fate hangs on: a library pick on several rooms is still the pick when a newer request of this page took one of
+      // its other rooms (the engine leaves that room alone and says so, `left`), but not when it took the room the item
+      // plays on
+      function claim(service, data) {
+        var r = requestRooms(service, data);
+        if (!r) return null;
+        var n = ++claimSeq;
+        r.forEach(function (e) { claimed[e] = n; });
+        return { n: n, rooms: r, lead: service === 'music_play_media' && data.player ? fold([data.player]) : r };
+      }
+      function stale(c) { return !!c && c.lead.some(function (e) { return claimed[e] > c.n; }); }
+      function outcomeOf(id) { var r = ST.MUSIC.requests; return (r && id && r[id]) || null; }
+      // the outcome of request `id` once the feed has it; not confirmed in WAIT_MS (or an answer with no id: an older
+      // Mantel) is an answer too, said in words
+      function when(id) {
+        return new Promise(function (resolve) {
+          var off = null, timer = null, done = false;
+          function fin(v) { if (done) return; done = true; clearTimeout(timer); if (off) off(); resolve(v); }
+          function look() { var o = outcomeOf(id); if (o) fin(o); }
+          if (!id) { fin({ ok: false, message: UNCONFIRMED, unconfirmed: true }); return; }
+          look();
+          if (done) return;
+          off = onChange(look);
+          timer = setTimeout(function () { fin({ ok: false, message: UNCONFIRMED, unconfirmed: true }); }, WAIT_MS);
+        });
+      }
+      function marked(c, res, r) {
+        if (!stale(c) && r.superseded !== true) return res;
+        return Object.assign({}, res, { stale: true, response: Object.assign({}, r, { superseded: true }) });
+      }
+      // WHAT A LIBRARY PICK SAYS WHEN IT ENDED (hk_core/music/engine.py pick_answer): "Playing Piano Man on Kitchen." and,
+      // when a room did not follow -- a newer request for it took it, or it would not join -- the engine's own words after
+      // it ("Office was changed since."), the rooms it did play in named by `say(rooms)`
+      function pickSaid(title, rooms, response, say) {
+        var r = response || {}, left = Array.isArray(r.left) ? r.left : [];
+        var placed = (rooms || []).filter(function (e) { return left.indexOf(e) < 0; });
+        var words = 'Playing ' + title + ' on ' + say(placed.length ? placed : rooms);
+        return r.message ? words + '. ' + String(r.message).replace(/\.?\s*$/, '.') : words;
+      }
+      // `p`: the host's answer to a music call ({response}); the same shape back, its response the real outcome
+      function settle(service, data, p) {
+        var c = claim(service, data);
+        if (!c) return p;
+        return Promise.resolve(p).then(function (res) {
+          var r = (res && res.response) || {};
+          if (r.pending !== true) return marked(c, res, r);
+          return when(r.request).then(function (o) { return marked(c, Object.assign({}, res, { response: o }), o); });
+        });
+      }
+
       // The server copy, followed live: the same user on another screen (your
       // phone and Chrome are one user) moves with it. Ignored while this screen
       // is mid-write, so its own older value cannot bounce back over a newer one.
@@ -325,6 +448,7 @@
           leaders: (cfg && cfg.leaders) || [],
           announce_rooms: (cfg && cfg.announce_rooms) || [],
           resumable: (cfg && cfg.resumable) || [],
+          requests: (cfg && cfg.requests) || {},
           volume: cfg && cfg.volume,
           library: (cfg && cfg.library_entry) || null
         };
@@ -392,6 +516,25 @@
         }, 200);
       })();
 
+      // WHAT PLAYED LAST (2026-11-28, the owner: "not playing should [show] the last played if possible ... so at least it
+      // wasn't blank"; 2026-11-29, the Music page's too: "show the last played song when nothing is playing"): the song, its
+      // player, rooms and cover, kept as it plays -- in this browser's storage too, so a reload keeps it (a convenience: none
+      // there is no harm). One record for the Side Pane's Now Playing and the Music page, so the two never disagree. (Its
+      // key is the Side Pane's, which kept it first: a tablet's record carries over.)
+      var LAST_KEY = 'hk-sidepane-last-music', lastRec;
+      function keepLast(m) {
+        if (!m || !m.key || !m.title) return;
+        var was = lastPlayed(), now = { key: m.key, members: Array.isArray(m.members) ? m.members.slice() : [m.key],
+                                        title: m.title, artist: m.artist || '', pic: m.pic || '' };
+        lastRec = now;
+        if (was && was.key === now.key && was.title === now.title && was.pic === now.pic) return;
+        try { localStorage.setItem(LAST_KEY, JSON.stringify(now)); } catch (e) { /* kept for this page */ }
+      }
+      function lastPlayed() {
+        if (lastRec === undefined) { try { lastRec = JSON.parse(localStorage.getItem(LAST_KEY) || 'null'); } catch (e) { lastRec = null; } }
+        return lastRec && lastRec.key && lastRec.title ? Object.assign({}, lastRec) : null;
+      }
+
       function onChange(fn) {
         listeners.push(fn);
         return function () {
@@ -404,8 +547,10 @@
         speakers: function () { return ST.MUSIC.speakers.slice(); },
         rooms: rooms, presets: presets, known: known, isGroup: isGroup, fold: fold, together: together,
         nameOf: nameOf, leader: leader, home: home, ignored: ignored, active: active, contexts: contexts, streams: streams, resolve: resolve,
+        outside: outside, origin: origin, whereFrom: whereFrom, speakerName: speakerName, keepLast: keepLast, lastPlayed: lastPlayed,
         player: function (client) { return resolve(client).player; },
         label: label, setFocus: setFocus, release: release, attach: attach,
+        settle: settle, pickSaid: pickSaid, claim: claim, stale: stale, outcome: outcomeOf, when: when,
         onChange: onChange, focus: function () { return focus.key; },
         configured: function () { return ST.MUSIC.configured; },
         floors: function () { return ST.MUSIC.floors.slice(); },

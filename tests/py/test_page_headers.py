@@ -177,6 +177,7 @@ def test_utility_header_settings() -> None:
     assert m["water"] == {"show": True, "meter": None, "supply": None}
     assert m["timers"]["presets"] == [5, 10, 15, 20, 30, 60] and len(m["timers"]["names"]) == 6
     assert m["vacuums"] == {"show": True, "counters": None, "water_tank": True, "water_clear": 24}
+    assert m["laundry"] == {"show": True}
     # the defaults are never shared with what is merged
     m["timers"]["presets"].append(90)
     assert S.HEADERS["timers"]["presets"] == [5, 10, 15, 20, 30, 60]
@@ -190,6 +191,10 @@ def test_utility_header_settings() -> None:
     assert got["vacuums"]["counters"] == ["sensor.r_successful_missions"]
     o, e = A.apply_house({}, {"headers.vacuums": {"water_tank": False, "water_clear": 0}})     # Water Tank Reminder, Until Cleared
     assert not e and S.merged(o)["headers"]["vacuums"]["water_clear"] == 0 and S.merged(o)["headers"]["vacuums"]["water_tank"] is False
+    o, e = A.apply_house({}, {"headers.laundry": {"show": False}})                    # the Laundry page's history row
+    assert not e and S.merged(o)["headers"]["laundry"] == {"show": False}
+    _o, e = A.apply_house({}, {"headers.laundry": {"counters": None}})
+    assert e == {"headers.laundry": "choice"}, "its one switch is all it has"
     _o, e = A.apply_house({}, {"headers.water": {"supply": "switch.main_water"}})
     assert not e, "a supply may be a switch"
     for page, bad in (("water", {"meter": "light.a"}), ("water", {"supply": ["valve.main"]}),
@@ -251,3 +256,30 @@ async def test_calendar_color_ws(hass, hass_ws_client) -> None:
     await ws.send_json({"id": 2, "type": "hk_frontend/calendar/color", "key": "uid:abc", "color": None})
     r = await ws.receive_json()
     assert r["success"] and S.merged(entry.options)["calendar"]["event_colors"] == {}
+
+
+async def test_calendar_mark_ws(hass, hass_ws_client) -> None:
+    """hk_frontend/calendar/mark (2026-11-29): an event a chore with a glyph, a day's chore ticked off -- any user."""
+    from datetime import date
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from homeassistant.setup import async_setup_component
+    from custom_components.hk_frontend.const import DOMAIN
+    from custom_components.hk_frontend import settings as S
+    assert await async_setup_component(hass, "http", {})
+    entry = MockConfigEntry(domain=DOMAIN, data={}, options={})
+    entry.add_to_hass(hass)
+    from custom_components.hk_frontend import panel
+    from homeassistant.components import websocket_api
+    websocket_api.async_register_command(hass, panel.ws_calendar_mark)
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": "hk_frontend/calendar/mark", "key": "uid:dishes", "chore": True, "glyph": "mdi:dishwasher"})
+    r = await ws.receive_json()
+    assert r["success"], r
+    assert S.merged(entry.options)["calendar"]["event_marks"] == {"uid:dishes": {"chore": True, "glyph": "mdi:dishwasher"}}
+    today = date.today().isoformat()
+    await ws.send_json({"id": 2, "type": "hk_frontend/calendar/mark", "key": "uid:dishes", "day": today, "done": True})
+    r = await ws.receive_json()
+    assert r["success"] and S.merged(entry.options)["calendar"]["chores_done"] == ["uid:dishes@" + today]
+    await ws.send_json({"id": 3, "type": "hk_frontend/calendar/mark", "key": "uid:dishes", "glyph": "not a glyph"})
+    r = await ws.receive_json()
+    assert not r["success"]

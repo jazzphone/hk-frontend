@@ -207,9 +207,16 @@
       if (t === 'off') return a.flat ? Object.assign({}, a, { flat: false, blur: true, liveSky: true, autoplay: true }) : a;
       return t ? Object.assign({}, a, { flat: true, theme: t, motion: a.flat ? a.motion : false }) : a;
     }
+    // A BOX HIDDEN (2026-11-29, the owner: a Home Grid block without its box kept Flat Light's dark words over a dark landscape): its
+    // words are for what it stands on -- the ground Flat measured (hkSky.ground: 'light' or 'dark') -- not for a card's plate.
+    // A block's card is the cell's child (hk-layout-home-grid.js .cell[data-bare]); no style is read to know it
+    function bareGround(el) {
+      var p = el && el.parentNode, g = window.hkSky && window.hkSky.ground ? window.hkSky.ground() : null;
+      return g && p && p.hasAttribute && p.hasAttribute('data-bare') ? g : null;
+    }
     function flatTone(el) {
       var a = renderingAt(el);
-      var key = a.flat ? (el._hkFlatKind === 'music' ? 'dark' : a.theme) : '';
+      var key = a.flat ? (el._hkFlatKind === 'music' ? 'dark' : bareGround(el) || a.theme) : '';
       var own = !!key && (!el._hkNested || !!el._hkFlatKind);
       // (still: Motion off -- or a policy that doesn't say, a stand-in's, where Flat is still as it always was)
       var still = a.motion === false || (a.motion === undefined && !!a.flat);
@@ -1231,6 +1238,11 @@
         }
         // a washer's or dryer's sheet (hk-laundry.js); the Intercom Button: `#intercom` loads the sheet's code and opens it (hk-loader.js), or again
         if (action === 'laundry' && window.hkLaundry && window.hkLaundry.open(spec.machine, this.client)) return;
+        // the dishwasher's sheet (hk-dishwasher.js, phase 39)
+        var DW = /** @type {any} */ (window).hkDishwasher;
+        if (action === 'dishwasher' && DW && DW.open(spec.machine, this.client)) return;
+        // a Flowprint fixture's sheet (hk-water.js, phase 38)
+        if (action === 'water_fixture' && window.hkWater && window.hkWater.open(spec.entity || (this._config || {}).entity, this.client)) return;
           if (action === 'intercom') { var I = window.hkIntercom; if (location.hash === '#intercom' && I && I.open) I.open({ hashed: true }); else location.hash = '#intercom'; return; }
         if (action === 'navigate' && spec.navigation_path) {
           navigate(navPath(spec), this);
@@ -1366,11 +1378,17 @@
           // own error toast is the wrong surface here, the card shows the
           // failure itself.
           p = act.callService(domain, service, data, undefined, false, true);
+          // A MUSIC REQUEST ANSWERED "STILL GOING" (a slow one from a Home Assistant screen: Mantel's link answers within
+          // 8 s) IS NOT DONE: it resolves with the real outcome, and `stale` when a newer request for its rooms took over
+          // (hkMusic.settle, hk-base-music.js). Anything else is handed back as it came.
+          if (domain === 'hk_frontend' && window.hkMusic && window.hkMusic.settle) p = window.hkMusic.settle(service, data, p);
         } catch (e) {
           p = Promise.reject(e);
         }
         return Promise.resolve(p).then(function (res) {
-          return { ok: true, response: (res && res.response) || {} };
+          var out = { ok: true, response: (res && res.response) || {} };
+          if (res && res.stale) out.stale = true;
+          return out;
         }, function (err) {
           console.error('hk-card: ' + domain + '.' + service + ' failed', data, err);
           return { ok: false, error: (err && (err.message || err.code)) || String(err) };
@@ -1744,7 +1762,7 @@
     // hk-settings-model.js PAGE_ACCENTS is the same table (tests/test_flat.js).
     var PAGE_ACCENTS = { climate: 'blue', lights: 'yellow', security: 'teal', doors_windows: 'teal',
                          calendar: 'purple', weather: 'cyan', energy: 'green', power: 'green', water: 'cyan',
-                         music: 'pink', live_tv: 'indigo', cameras: 'red', vacuums: 'mint', timers: 'orange' };
+                         music: 'pink', live_tv: 'indigo', cameras: 'red', vacuums: 'mint', laundry: 'cyan', timers: 'orange' };
     var PAGE_OF_PATH = { 'doors-windows': 'doors_windows', playmusic: 'music', 'music-browse': 'music', 'live-tv': 'live_tv' };
     // THE ACCENT COLOR AS SAVED, here: the screen's (else All Screens',
     // resolved into the board), Automatic the page's own -- a hex

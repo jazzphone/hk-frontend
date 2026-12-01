@@ -837,6 +837,24 @@ c._sel = new Set([ent('loft'), ent('office')]);
 ok('the group is already exactly that -> no', c._canTransfer() === false);
 c._sel = new Set([ent('loft'), ent('office'), ent('extra_room')]);
 ok('  ...but adding one more IS work', c._canTransfer() === true);
+// MUSIC THAT ISN'T MUSIC ASSISTANT'S (2026-11-25): a HomeView playing its own Music app. Music Assistant
+// can't send it to other rooms (Update joined every room under one, silent), so neither Add Rooms nor Move
+// Music is offered -- the engine refuses them too; letting a room of its group go still is.
+function ownMusic(c) {
+  var a = (c.client || c.hass).states[ent('loft')].attributes;
+  a.app_id = 'com.apple.sonic.music'; a.source = 'Music';
+  a.media_content_id = 'apple-device://ap0001/snHome::STREAM';
+  return c;
+}
+c = ownMusic(xfer('Loft', [ent('loft')]));
+c._sel = new Set([ent('loft'), ent('office')]);
+ok('its own music: no rooms added', c._canTransfer() === false);
+c._sel = new Set([ent('office')]);
+ok('  ...nor moved', c._canTransfer() === false);
+c = ownMusic(xfer('Loft', [ent('loft'), ent('office'), ent('extra_room')],
+                  [ent('loft'), ent('office'), ent('extra_room')]));
+c._sel = new Set([ent('loft'), ent('office')]);
+ok('  ...but a room it was joined to can be let go', c._canTransfer() === true);
 // Nothing playing where the page is pointed -> nothing to move.
 c = card('Loft');
 c._sel = new Set([ent('office')]);
@@ -1118,6 +1136,34 @@ rc._request('play', {}, ent('office'), 8);
 settle();
 ok('a success WITH a message (some rooms did not join) is shown to the one who pressed',
    rc._notice === 'Playing, but Kitchen did not join.', rc._notice);
+
+print('\n=== "Starting..." / "Moving..." until the request really ended (2026-11-26) ===');
+// From a Home Assistant screen a slow request is answered "still going" and _callResp waits for the outcome (hkMusic.settle):
+// the picker says what it is doing until then, then how it went; a request a newer one took over shows nothing.
+var lateAnswer;
+function slowCard() {
+  var c = card('Kitchen');
+  c.isConnected = true; c.connectedCallback();
+  c._callResp = function () { return new Promise(function (res) { lateAnswer = res; }); };
+  return c;
+}
+function working(c) { return c._root.children.filter(function (x) { return /\bworking\b/.test(x.className); }).map(function (x) { return x.textContent; }).join(); }
+rc = slowCard();
+rc._playOp = 11;
+rc._request('transfer', { rooms: [ent('loft')], source: ent('kitchen') }, ent('loft'), 11);
+ok('a move says "Moving…" while it is going', rc._working === 'Moving…' && working(rc) === 'Moving…', rc._working + '|' + working(rc));
+lateAnswer({ ok: true, response: { ok: false, message: 'Loft did not join.' } });
+settle();
+ok('...then how it went, and the words are gone', rc._working === '' && working(rc) === '' && rc._notice === 'That did not work: Loft did not join.', rc._working + '|' + rc._notice);
+rc = slowCard();
+rc._playOp = 12; rc._lastPlaylist = { name: 'Jazz' };
+rc._request('play', { rooms: [ent('loft')], playlist: 'k' }, ent('loft'), 12);
+ok('a play says "Starting Jazz…"', working(rc), 'Starting Jazz\u2026');
+lateAnswer({ ok: true, stale: true, response: { ok: false, message: 'Late failure.', superseded: true, leader: ent('office') } });
+settle();
+ok('a request a newer one took over: no words, no notice, the screen\'s focus is not moved', working(rc) === '' && !rc._notice && window.hkMusic.focus() !== ent('office'),
+   working(rc) + '|' + rc._notice + '|' + window.hkMusic.focus());
+rc.disconnectedCallback();
 
 print('\n=== an old failure message does not outlive the next thing ===');
 rc = reqCard({ ok: true, response: { ok: false, message: 'The speakers did not group' } });

@@ -249,8 +249,8 @@
   // page addresses) as view paths. Empty: none set, the chips rule.
   var PAGE_PATHS = { weather: 'weather', calendar: 'calendar', cameras: 'cameras', live_tv: 'live-tv', security: 'security',
                      doors_windows: 'doors-windows', climate: 'climate', lights: 'lights', timers: 'timers',
-                     vacuums: 'vacuums', music: 'playmusic', browse: 'music-browse', water: 'water', energy: 'energy', power: 'power',
-                     timeline: 'timeline' };
+                     vacuums: 'vacuums', laundry: 'laundry', music: 'playmusic', browse: 'music-browse', water: 'water',
+                     energy: 'energy', power: 'power', timeline: 'timeline' };
   function pagePaths(pages, custom) {
     if (!Array.isArray(pages) || !pages.length) return [];
     var out = [];
@@ -270,10 +270,10 @@
   // bootstrap, before the card files, so it cannot wait for them. The chip
   // kind suite (test_chipkinds) holds the two copies equal.
   var KIND_ORDER = ['weather_alert', 'security', 'doors_windows', 'climate', 'lights', 'blinds',
-                    'timers', 'vacuums', 'laundry', 'speakers', 'water', 'energy'];
+                    'timers', 'vacuums', 'laundry', 'dishwasher', 'speakers', 'water', 'energy'];
   var KIND_PAGES = { weather_alert: ['weather'], security: ['security', 'alarm'],
                      doors_windows: ['doors-windows', 'doors', 'security'], climate: ['climate'], lights: ['lights'],
-                     blinds: ['blinds', 'shades', 'climate'], timers: ['timers'], vacuums: ['vacuums'], laundry: [],
+                     blinds: ['blinds', 'shades', 'climate'], timers: ['timers'], vacuums: ['vacuums'], laundry: ['laundry'], dishwasher: [],
                      speakers: ['playmusic', 'speakers'], water: ['water', 'leaks'], energy: ['energy'] };
   function chipPaths(v0, dash, o) {
     o = o || {};
@@ -392,6 +392,22 @@
     return (m && g && g[m[1]]) ? 'hk:' + m[1] : icon;
   }
 
+  // A ROOM'S GLYPH: its own icon in Home Assistant, else one its name says (a house that gave its areas none would draw every
+  // room the same floor plan -- the owner, 2026-11-26: "all the glyphs are the same"), through glyph() for Apple's artwork
+  var ROOM_WORDS = [[/kitchen|pantry/, 'silverware-fork-knife'], [/dining|breakfast/, 'table-furniture'], [/closet|wardrobe/, 'hanger'],
+    [/bath|shower|powder|restroom/, 'shower'], [/nursery|kid|child|play/, 'teddy-bear'], [/bed|guest|primary|master|suite/, 'bed-outline'],
+    [/living|family|lounge|den\b|great room|sitting/, 'sofa-outline'], [/office|study|desk|library/, 'desk'], [/garage|carport/, 'garage'],
+    [/laundry|utility|mud/, 'washing-machine'], [/theater|theatre|media|tv\b|movie/, 'television'], [/gym|fitness|workout/, 'dumbbell'],
+    [/foyer|entry|entrance|front door|vestibule/, 'door'], [/stair|basement|cellar/, 'stairs'],
+    [/yard|garden|patio|porch|deck|outside|outdoor|lawn|pool|driveway|balcony|terrace/, 'tree']];
+  function roomGlyph(name, icon) {
+    if (!icon) {
+      var n = String(name || '').toLowerCase();
+      for (var i = 0; i < ROOM_WORDS.length && !icon; i++) if (ROOM_WORDS[i][0].test(n)) icon = 'mdi:' + ROOM_WORDS[i][1];
+    }
+    return glyph(icon || ROOM_ICON);
+  }
+
   function esc(v) {
     return String(v == null ? '' : v).replace(/[&<>"]/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
@@ -482,7 +498,7 @@
     out.splice(1, 0, it);
     return out;
   }
-  window.hkMenu = { version: '1.1.0', _: { model: model, isHere: isHere, glyph: glyph, chipPaths: chipPaths, pagePaths: pagePaths, pagesAfterHome: pagesAfterHome,
+  window.hkMenu = { version: '1.1.0', _: { model: model, isHere: isHere, glyph: glyph, roomGlyph: roomGlyph, chipPaths: chipPaths, pagePaths: pagePaths, pagesAfterHome: pagesAfterHome,
                                            haItems: haItems, hostItems: hostItems, editItems: editItems, editKey: editKey,
                                            sidebarSource: sidebarSource,
                                            haNav: haNav, haList: haList, haOpen: haOpen, haKey: haKey,

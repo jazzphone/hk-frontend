@@ -150,29 +150,46 @@
         return Array.isArray(own) && own.length ? own.filter(function (id) { return h.states[id]; }) : calIds(h);
       }
       // (a block with no `days` of its own reads the week ahead, 2026-11-07: its rows fill the height, the rest counted at the foot)
-      _days() { var n = Number((this._config || {}).days), z = this._cellSize(); return n >= 1 && n <= 7 ? Math.round(n) : z && z !== 'XL' ? 7 : 2; }
+      _days() {
+        var n = Number((this._config || {}).days), z = this._cellSize();
+        return n >= 1 && n <= 7 ? Math.round(n) : (z && z !== 'XL' && z !== 'FT' && z !== 'FM') || this._view() === 'next' ? 7 : 2;
+      }
+      // WHAT IT SHOWS (2026-11-29, the owner: "the calendar cards probably need more configuration options"): `show` -- Up Next (a
+      // list at every size), Month, Week (the calendar week, a row a day: Tall and up) -- else Automatic, each size its own; the
+      // older Month View switch (`month`) is Month
+      _view() { var c = this._config || {}; return /^(next|month|week|people)$/.test(c.show || '') ? c.show : c.month ? 'month' : 'auto'; }
+      _weekOn() { var z = this._cellSize(); return this._view() === 'week' && (z === 'T' || z === 'L' || z === 'XL' || z === 'FT' || z === 'FM'); }
       // what to read: today and the coming days, or (Month View, Extra Large) the weeks the month's grid shows
       _range() {
         var now = new Date();
+        if (this._weekOn()) { var ws = weekStart(now); return [ws, addDays(ws, 7)]; }
+        if (this._view() === 'next') return [day0(now), addDays(day0(now), this._days())];
+        if (this._view() === 'people') return [day0(now), addDays(day0(now), 1)];
         // (Extra Large: the month it shows, turned with its arrows)
         // (Large too, drawn by the kit: its month, whatever `month` says)
-        if (this._cellSize() === 'XL' || (this._cellSize() === 'L' && this._kitOn())) { var m = this._mon || now, w = weekStart(new Date(m.getFullYear(), m.getMonth(), 1)); return [w, addDays(w, 42)];
+        if (/^(XL|FT|FM)$/.test(this._cellSize() || '') || (this._cellSize() === 'L' && this._kitOn())) { var m = this._mon || now,
+          // (a week past the grid: the days after the chosen one)
+          w = weekStart(new Date(m.getFullYear(), m.getMonth(), 1)); return [w, addDays(w, 49)];
           }
         if (this._month()) { var a = weekStart(new Date(now.getFullYear(), now.getMonth(), 1)); return [a, addDays(a, 42)]; }
         return [day0(now), addDays(day0(now), this._days())];
       }
-      _month() { return !!(this._config || {}).month && !!this._cellSize(); }
+      _month() { return this._view() === 'month' && !!this._cellSize(); }
       _fetch() {
         var h = this.client;
         if (!h) return;
         var rg = this._range(), from = rg[0], to = rg[1], ids = this._calIds(h);
-        var want = ids.join(',') + '|' + (+from) + '|' + (+to) + '|' + store.ver;
+        // (the words kept off the main calendar, Settings -> Calendar's "Show On Main Calendar": a change reads again)
+        var HS = window.hkSettings, off = HS && HS.get ? JSON.stringify(HS.get('calendar.off_main') || []) : '';
+        var want = ids.join(',') + '|' + (+from) + '|' + (+to) + '|' + store.ver + '|' + off;
         if (want === this._have) return;
         this._have = want;
         var self = this;
         load(h, ids, from, to).then(function (got) {
           if (self._have !== want) return;
-          self._evs = got.evs; self._n++;
+          // (Hide All-Day Events: left out everywhere the block draws)
+          var main = got.evs.filter(function (e) { var HS = window.hkSettings; return !HS || !HS.onMain || HS.onMain(e.title); });
+          self._evs = (self._config || {}).all_day ? main.filter(function (e) { return !e.allDay; }) : main; self._n++;
           self.redraw();
         });
       }
@@ -222,7 +239,7 @@
         // (the kit's Calendar, below; the older drawings stay for what it draws none of: Month View on a Tall block)
         if (this._kitOn() && this._renderKit(sized, d0)) return;
         if (this._kitHtml && window.hkKit) window.hkKit.forget(this);
-        if (sized === 'XL') { this._renderMonthDay(); return; }
+        if ((sized === 'XL' || sized === 'FT' || sized === 'FM') && this._view() !== 'next') { this._renderMonthDay(); return; }
         if (this._month() && sized !== 'S' && sized !== 'W') { this._renderMonth(sized, d0); return; }
         this._renderNext(sized, d0);
       }
@@ -231,12 +248,13 @@
       _renderNext(sized, d0) {
         var h = this.client, now = new Date(), shown = [], rows = [], todayN = 0, fd = d0, fi = 0;
         for (var i = 0; i < this._days(); i++) {
-          var d = addDays(d0, i), evs = onDay(this._evs, d).filter(function (e) { return e.end > now && shown.indexOf(e) < 0; });
+          var keep = !i && (this._config || {}).past;
+          var d = addDays(d0, i), evs = onDay(this._evs, d).filter(function (e) { return (keep || e.end > now) && shown.indexOf(e) < 0; });
           if (!i) todayN = evs.length;
           if (i && evs.length && sized !== 'W') rows.push('<div class="gh">' + esc(i === 1 ? 'Tomorrow' : DOW_LONG[d.getDay()] + ', ' + MON3[d.getMonth()] + ' ' + d.getDate()) + '</div>');
           evs.forEach(function (e) {
             if (shown.push(e) === 1) { fd = d; fi = i; }
-            rows.push(evRow(h, e, d, shown.length - 1, i, sized === 'W' ? 'day' : sized === 'T' ? 'start' : 'span'));
+            rows.push(evRow(h, e, d, shown.length - 1, i, sized === 'W' ? 'day' : sized === 'T' ? 'start' : 'span', e.end <= now));
           });
         }
         this._shown = shown;
@@ -325,7 +343,7 @@
       // a tap on the chosen one opens it). Month View on a Tall block keeps the older drawing (false).
       _renderKit(sized, d0) {
         var K = window.hkKit, h = this.client, self = this;
-        if (!K || !h || !this._config || (sized === 'T' && this._month())) return false;
+        if (!K || !h || !this._config) return false;
         var k = K.ctx(this), now = new Date(), w = k.w, ht = k.h, E = k.E, X = k.X, o = '', esc2 = K.esc, has = this._calIds(h).length > 0;
         var gl = K.glyph('mdi:calendar', 28, CAL_RED, true), day = DOW_LONG[d0.getDay()], date = MON[d0.getMonth()] + ' ' + d0.getDate();
         var label = 'Calendar, ' + day + ', ' + date;
@@ -334,8 +352,20 @@
         var done = function (/** @type {string} */ html, /** @type {string} */ name) {
           return K.draw(self, K.plate(k, html, { label: name }), function (/** @type {any} */ root) { self._bindKit(root); });
         };
-        if (sized === 'S' || sized === 'W' || sized === 'T') {
-          var up = upcoming(this._evs, d0, now, this._days());
+        var cfg = this._config, view = this._view(), where = function (/** @type {any} */ e) { return cfg.location && e.loc ? ' · ' + e.loc : ''; };
+        // WEEK (Tall and up): the calendar week, a row a day
+        if (this._weekOn()) return done(this._kitWeek(K, k, now), 'Calendar, this week');
+        if (view === 'people' && sized !== 'S') return done(this._kitPeople(K, k, now), 'Today, by person');
+        // MONTH ON A TALL BLOCK: the kit's month, its numbers at the small month's sizes (the older drawing's ran down to 9 px in a
+        // 196 px column)
+        if (sized === 'T' && view === 'month') {
+          var monT = this._mon || new Date(now.getFullYear(), now.getMonth(), 1), MT = monthModel(this._evs, h, monT, now, null);
+          this._shown = [];
+          return done(K.head(k, { g: gl, title: MT.name, sub: String(MT.year) }) + monthHtml(K, MT, E, 70, w - 2 * E, ht - 70 - E, true), 'Calendar, ' + MT.name + ' ' + MT.year);
+        }
+        // a list: Small, Wide and Tall, and Up Next at any size
+        if (sized === 'S' || sized === 'W' || sized === 'T' || view === 'next') {
+          var up = upcoming(this._evs, d0, now, this._days(), !!cfg.past);
           this._shown = up.map(function (u) { return u.e; });
           if (sized === 'S') {
             var u0 = up[0], sub = u0 ? smallLine(u0) : has ? 'Nothing scheduled' : 'No calendars', sq = ht >= 180, fs = sq ? 64 : 48;
@@ -345,22 +375,30 @@
             return done(o, label);
           }
           var items = up.map(function (u, n) {
-            return { lead: bar(u.e), lw: 4, lh: 40, t: u.e.title, b: whenLine(u), label: u.e.title + ', ' + whenLine(u), data: { ev: n } };
+            var b = whenLine(u) + where(u.e);
+            return { lead: bar(u.e), lw: 4, lh: 40, t: u.e.title, b: b, quiet: u.e.end <= now, label: u.e.title + ', ' + b, data: { ev: n } };
           });
-          var shown = K.rows(k, 0, w, 70, ht - E, 1, items);
+          // (Wide, 2026-11-29: two columns of 54 px rows -- one 60 px row under the heading left a Wide block's plate bare and said
+          // "7 more"; a block 600 px wide and up two columns too)
+          var shown = sized === 'W' ? K.rows(k, 0, w, 70, ht - E, 2, items, 54) : K.rows(k, 0, w, 70, ht - E, w >= 600 ? 2 : 1, items);
           o = shown.html + (items.length ? '' : none(X, 70, w - 2 * X)) + K.head(k, { g: gl, title: day, sub: date, more: shown.more || 0 });
           return done(o, label);
         }
         // the month (Large; Extra Large's left 405)
+        // (Full Width Medium, three rows: Full Width Tall's month and list, in less height)
+        if (sized === 'FT' || sized === 'FM') return done(this._kitTall(K, k, now, bar, none), 'Calendar');
         var mon = this._mon || new Date(now.getFullYear(), now.getMonth(), 1), xl = sized === 'XL', sel = xl ? (this._sel || day0(now)) : null;
         var M = monthModel(this._evs, h, mon, now, sel), lw = xl ? 405 : w;
         o = K.head(k, { g: gl, title: M.name, sub: String(M.year) }) + monthHtml(K, M, E, 70, lw - 2 * E, ht - 70 - E, xl);
         this._shown = [];
         if (xl) {
-          var evs = onDay(this._evs, sel), isToday = sameDay(sel, now), rx = lw - 3, rw = w - rx;
+          // (2026-11-29, the owner: "what that day has at the top, but if there is more room ... what is coming up": the chosen
+          // day's events, then the coming days', each with its day -- _dayOn, as Full Width Tall has it)
+          var got = this._dayOn(sel, now), evs = got.evs, isToday = sameDay(sel, now), rx = lw - 3, rw = w - rx;
           this._shown = evs;
           var rowsX = evs.map(function (e, n) {
-            return { lead: bar(e), lw: 4, lh: 40, t: e.title, b: whenShort(e, sel), quiet: isToday && e.end <= now, label: e.title + ', ' + whenShort(e, sel), data: { ev: n } };
+            var bx = got.whens[n];
+            return { lead: bar(e), lw: 4, lh: 40, t: e.title, b: bx, quiet: e.end <= now, label: e.title + ', ' + bx, data: { ev: n } };
           });
           var cap = K.rows(k, rx, rw, 70, ht - E, 1, rowsX);
           o += K.box(lw, 18, 1, ht - 36, 'sep', '') + K.tx(rx + X, 18, rw - 2 * X, 'kt', isToday ? 'Today' : esc2(DOW_LONG[sel.getDay()])) +
@@ -371,6 +409,123 @@
             K.svg('chev', 16, K.v('ink-3', 'rgba(255,255,255,0.40)')) + '</button>';
         }
         return done(o, 'Calendar, ' + M.name + ' ' + M.year);
+      }
+      // FULL WIDTH TALL (FT, 2026-11-28, the owner, of a 1080 x 1920 wall tablet: "a large calendar on top with the day listed below
+      // it", "readable from a distance"): the month across the block, its numbers large, the chosen day's events under it -- two
+      // columns of rows where the block is wide enough. A tap on a day chooses it, a second opens it on the Calendar page.
+      /** @param {any} K @param {any} k @param {Date} now @param {Function} bar @param {Function} none */
+      _kitTall(K, k, now, bar, none) {
+        var h = this.client, w = k.w, ht = k.h, E = k.E, X = k.X, esc2 = K.esc;
+        var mon = this._mon || new Date(now.getFullYear(), now.getMonth(), 1), sel = this._sel || day0(now);
+        var M = monthModel(this._evs, h, mon, now, sel), mh = Math.round((ht - 70 - E) * 0.6), y1 = 70 + mh + 14;
+        var o = K.head(k, { g: K.glyph('mdi:calendar', 28, CAL_RED, true), title: M.name, sub: String(M.year) }) + monthHtml(K, M, E, 70, w - 2 * E, mh, false, true);
+        // (the chosen day's events, then -- the owner: "if there is more space... you can show upcoming days too" -- the next
+        // six days', each said with its day; the rows that fit are shown, the rest counted)
+        var isToday = sameDay(sel, now), got = this._dayOn(sel, now), evs = got.evs, whens = got.whens;
+        this._shown = evs;
+        var items = evs.map(function (e, n) {
+          return { lead: bar(e), lw: 4, lh: 40, t: e.title, b: whens[n], quiet: isToday && e.end <= now, label: e.title + ', ' + whens[n], data: { ev: n } };
+        });
+        var cap = K.rows(k, 0, w, y1 + 56, ht - E, w >= 640 ? 2 : 1, items);
+        o += K.box(E, y1 - 8, w - 2 * E, 1, 'sep', '') + K.tx(X, y1, w - 2 * X - 120, 'kt', isToday ? 'Today' : esc2(DOW_LONG[sel.getDay()])) +
+          K.tx(X, y1 + 24, w - 2 * X - 120, 'kb', esc2(DOW_LONG[sel.getDay()] + ', ' + MON[sel.getMonth()] + ' ' + sel.getDate())) + cap.html +
+          (items.length ? '' : none(X, y1 + 56, w - 2 * X));
+        if (cap.more) o += '<button type="button" class="hit" data-notap data-day="' + ymd(sel) + '" aria-label="' + cap.more + ' more events" style="' + K.st(w - X - 110, y1 - 2, 110 + X - 6, 32) +
+          'border-radius:12px;display:flex;justify-content:flex-end;align-items:center;gap:1px"><span class="kb" style="padding-right:4px">' + cap.more + ' more</span>' +
+          K.svg('chev', 16, K.v('ink-3', 'rgba(255,255,255,0.40)')) + '</button>';
+        return o;
+      }
+      // THE WEEK (2026-11-29, a calendar-forward upright tablet): the calendar week under its heading, a row a day -- the weekday and
+      // date at the left (today in the calendar's red), the day's events beside them, time first, as many as the row holds (two
+      // columns on a block 600 px wide), "+N" for the rest; a past day quiet. A tap on a day opens it on the Calendar page.
+      /** @param {any} K @param {any} k @param {Date} now */
+      _kitWeek(K, k, now) {
+        var h = this.client, w = k.w, ht = k.h, E = k.E, X = k.X, esc2 = K.esc, a = weekStart(now), b = addDays(a, 6), t0 = day0(now);
+        var sub = MON3[a.getMonth()] + ' ' + a.getDate() + ' – ' + (a.getMonth() === b.getMonth() ? '' : MON3[b.getMonth()] + ' ') + b.getDate();
+        var o = K.head(k, { g: K.glyph('mdi:calendar', 28, CAL_RED, true), title: 'This Week', sub: sub });
+        var y0 = 70, dh = (ht - E - y0) / 7, wide = w >= 300, big = w >= 600, lw = big ? 92 : wide ? 76 : 64, LH = big ? 28 : 24, cls = wide ? 'kt' : 'kb', lcls = wide ? 'kt' : 'kl';
+        var lines = Math.max(1, Math.floor((dh - 8) / LH)), cols = big ? 2 : 1, ex = X + lw, cw = (w - X - ex - (cols - 1) * 16) / cols;
+        var ink2 = K.v('ink-2', 'rgba(255,255,255,0.68)'), self = this;
+        this._shown = [];
+        for (var i = 0; i < 7; i++) {
+          var d = addDays(a, i), y = y0 + i * dh, today = sameDay(d, now), gone = d < t0, evs = onDay(self._evs, d);
+          // (a row of one line: its first event and "+N" at its end; else "+N more" takes the last place)
+          var cap = lines * cols, one = cap === 1 && evs.length > 1, n = one ? 1 : evs.length > cap ? cap - 1 : evs.length;
+          var used = Math.min(lines, Math.max(1, Math.ceil((n + (evs.length > n && !one ? 1 : 0)) / cols))), trail = one ? 40 : 0;
+          var ty = y + (dh - used * LH) / 2, dim = gone ? 'opacity:.5;' : '';
+          o += '<button type="button" class="hit" data-notap data-day="' + ymd(d) + '" aria-label="' + esc2(DOW_LONG[d.getDay()] + ', ' + MON[d.getMonth()] + ' ' + d.getDate() +
+            (evs.length ? ', ' + evs.length + (evs.length === 1 ? ' event' : ' events') : '')) + '" style="' + K.st(E, y, w - 2 * E, dh) + 'border-radius:12px"></button>';
+          o += K.tx(X, ty + (lcls === 'kl' ? 2 : 0), lw - 6, lcls, esc2(DOW_LONG[d.getDay()].slice(0, 3) + ' ' + d.getDate()),
+            'pointer-events:none;' + dim + (today ? 'color:' + CAL_RED + ';font-weight:700' : ''));
+          // (a Tall block's week, 196 px: the title alone, no time)
+          for (var j = 0; j < n; j++) {
+            var e = evs[j], c = Math.floor(j / lines), r = j % lines, when = whenShort(e, d, true).replace(/:00 (AM|PM)$/, ' $1');
+            o += K.tx(ex + c * (cw + 16), ty + r * LH, cw - trail, cls, '<i style="display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 7px 2px 0;background:' + rgba(evRgb(e, h), 1) +
+              '"></i>' + (when === 'All day' || !wide ? '' : '<span style="color:' + ink2 + ';font-weight:500">' + esc2(when) + '</span> ') + esc2(e.title),
+              'pointer-events:none;' + dim + (e.end <= now ? 'opacity:.5;' : ''));
+          }
+          if (one) o += K.tx(ex + cw - trail, ty, trail, 'kb', '+' + (evs.length - 1), 'pointer-events:none;text-align:right;' + dim);
+          else if (evs.length > n) o += K.tx(ex + Math.floor(n / lines) * (cw + 16), ty + (n % lines) * LH, cw, 'kb', '+' + (evs.length - n) + ' more', 'pointer-events:none;' + dim);
+          if (i < 6) o += K.box(X, y + dh - 0.5, w - 2 * X, 1, 'sep', 'pointer-events:none');
+        }
+        return o;
+      }
+      // TODAY BY PERSON (2026-11-29, the owner's mockups: "Who's doing what"): a column a person (calendar.people, their pictures from
+      // Home Assistant), Everyone's last when it has anything -- their picture, name and what they are doing now or next, then their
+      // day's events still to come as cards in their color; a tap on one its sheet
+      /** @param {any} K @param {any} k @param {Date} now */
+      _kitPeople(K, k, now) {
+        var h = this.client, HS = window.hkSettings, esc2 = K.esc, d0 = day0(now), b0 = addDays(d0, 1), w = k.w, ht = k.h, X = k.X;
+        var ppl = (HS && HS.calendarPeople ? HS.calendarPeople() : []).slice(), evs = onDay(this._evs, d0), whoOf = function (/** @type {any} */ e) { return HS.eventPeople(e.cal, e.title); };
+        var cols = ppl.map(function (p) { return { p: p, evs: evs.filter(function (e) { return whoOf(e).some(function (q) { return q.id === p.id; }); }) }; });
+        var rest = evs.filter(function (e) { return !whoOf(e).length; });
+        if (rest.length || !cols.length) cols.push({ p: { id: '', name: 'Everyone', color: 'white' }, evs: rest });
+        var o = K.head(k, { g: K.glyph('mdi:calendar', 28, CAL_RED, true), title: 'Today', sub: 'Who’s doing what' }), n = cols.length, gap = 10;
+        var cw = (w - 2 * X - (n - 1) * gap) / n, av = Math.min(64, Math.round(cw * 0.5)), y0 = 76, shown = /** @type {any[]} */ ([]);
+        cols.forEach(function (c, i) {
+          var x = X + i * (cw + gap), whole = function (/** @type {any} */ e) { return e.allDay || (e.start <= d0 && e.end >= b0); };
+          var cur = c.evs.filter(function (e) { return !whole(e) && e.start <= now && e.end > now; })[0], nxt = c.evs.filter(function (e) { return !whole(e) && e.start > now; })[0];
+          var mins = nxt ? Math.round((nxt.start - now) / 60000) : 0;
+          var st = cur ? cur.title + ' now' : nxt ? (mins < 60 ? 'Next in ' + mins + ' min' : 'Free until ' + time(nxt.start).replace(':00', '')) : 'Free today';
+          var HC2 = window.hkCards, hue = (HC2 && HC2.PALETTE && HC2.PALETTE.chart) || {}, rgb = c.p.color === 'white' ? [235, 235, 240] : hue[c.p.color] || [255, 159, 10];
+          var pic = c.p.id && HS.personPic ? HS.personPic(c.p, h.states) : '';
+          var face = c.p.id ? '<span style="display:flex;align-items:center;justify-content:center;width:' + av + 'px;height:' + av + 'px;border-radius:50%;overflow:hidden;background:' +
+            rgba(rgb, 1) + ';color:#fff;font-weight:700;font-size:' + Math.round(av * 0.44) + 'px;text-shadow:none">' + (pic ? '<img alt="" src="' + esc2(pic) +
+            '" style="width:100%;height:100%;object-fit:cover">' : esc2(c.p.name.charAt(0).toUpperCase())) + '</span>'
+            : '<span style="display:flex;align-items:center;justify-content:center;width:' + av + 'px;height:' + av + 'px;border-radius:50%;background:' +
+              K.v('key-strong', 'rgba(255,255,255,.24)') + '">' + K.glyph('mdi:home', Math.round(av * 0.5), '#fff', true) + '</span>';
+          o += K.box(x + (cw - av) / 2, y0, av, av, '', 'pointer-events:none', face);
+          o += K.tx(x, y0 + av + 6, cw, 'kt', esc2(c.p.name), 'text-align:center;pointer-events:none');
+          o += K.tx(x, y0 + av + 30, cw, 'kb', esc2(st), 'text-align:center;font-size:15px;pointer-events:none');
+          var cy = y0 + av + 62, ch = 56, fits = Math.max(0, Math.floor((ht - k.E - cy + 6) / (ch + 6)));
+          var left = c.evs.filter(function (e) { return e.end > now; });
+          left.slice(0, fits).forEach(function (e, j) {
+            var idx = shown.push(e) - 1, mk = HS.eventMark ? HS.eventMark(e.title, e.uid) : { glyph: '' };
+            o += '<button type="button" class="hit" data-notap data-ev="' + idx + '" aria-label="' + esc2(e.title + ', ' + whenShort(e, d0, true)) + '" style="' + K.st(x, cy + j * (ch + 6), cw, ch) +
+              'border-radius:12px;background:' + rgba(evRgb(e, h), 0.30) + ';display:flex;flex-direction:column;justify-content:center;padding:0 10px;box-sizing:border-box;text-align:left">' +
+              '<span class="kb" style="font-size:13px;line-height:16px;color:' + K.v('ink-2', 'rgba(255,255,255,0.68)') + '">' + esc2(whenShort(e, d0, true)) + '</span>' +
+              '<span class="kt" style="font-size:15px;line-height:19px;display:flex;align-items:center;gap:5px">' + (mk.glyph ? K.glyph(mk.glyph, 16, '#fff', true) : '') +
+              '<span style="overflow:hidden;text-overflow:ellipsis">' + esc2(e.title) + '</span></span></button>';
+          });
+          if (left.length > fits && fits > 0) o += K.tx(x, ht - k.E - 18, cw, 'kb', '+' + (left.length - fits) + ' more', 'text-align:center;font-size:13px;pointer-events:none');
+        });
+        this._shown = shown;
+        return o;
+      }
+      // THE CHOSEN DAY AND AFTER (Extra Large's list, Full Width Tall's): the day's events, then the next six days', each listed once
+      // and said with its day ("Tomorrow · 9:00 AM", "Wednesday · All day"), where it is with Show Location -> { evs, whens }
+      /** @param {Date} sel @param {Date} now */
+      _dayOn(sel, now) {
+        var evs = /** @type {any[]} */ ([]), whens = /** @type {string[]} */ ([]), cfg = this._config || {}, self = this;
+        for (var i = 0; i < 7; i++) {
+          var d = addDays(sel, i), lead = i === 0 ? '' : (sameDay(d, addDays(day0(now), 1)) ? 'Tomorrow' : DOW_LONG[d.getDay()]) + ' · ';
+          onDay(self._evs, d).forEach(function (/** @type {any} */ e) {
+            if (evs.indexOf(e) >= 0) return;
+            // (a later day's: its start alone, so the day's word and the time fit the row -- "Tomorrow · 9:00 AM")
+            evs.push(e); whens.push(lead + whenShort(e, d, i > 0) + (cfg.location && e.loc ? ' · ' + e.loc : ''));
+          });
+        }
+        return { evs: evs, whens: whens };
       }
       // the kit's buttons, each its own listener (a tap on one never reaches the block's: the kit stops it)
       /** @param {any} root */
@@ -409,7 +564,7 @@
           var d = parseYmd(t.getAttribute('data-day'));
           if (!d) return;
           // (the kit's Large has no list beside it to choose a day for: a tap opens it)
-          if (this._cellSize() === 'L' && this._kitHtml) { go(d); return; }
+          if ((this._cellSize() === 'L' || this._cellSize() === 'T' || this._weekOn()) && this._kitHtml) { go(d); return; }
           if (sameDay(d, this._sel || new Date())) { go(d); return; }
           this._sel = d;
           this.redraw();
@@ -443,14 +598,15 @@
     // the month as a grid in a box (x, y, w, hh): the weekday letters, then the weeks sharing the height, each day a button of its own
     // with its number in a circle (today's filled red, white and bold; the chosen day's ringed) and a dot for each calendar with something on it
     /** @param {any} Kit @param {any} M @param {number} x @param {number} y @param {number} w @param {number} hh @param {boolean} small */
-    function monthHtml(Kit, M, x, y, w, hh, small) {
-      var cw = w / 7, top = 22, rh = (hh - top) / M.weeks, ch = Math.max(20, Math.min(rh - 6, cw - 6, small ? 30 : 36)), t0 = Math.max(0, (rh - ch - 9) / 2), o = '';
+    // (`big`, Full Width Tall: numbers to read across a room)
+    function monthHtml(Kit, M, x, y, w, hh, small, big) {
+      var cw = w / 7, top = big ? 26 : 22, rh = (hh - top) / M.weeks, ch = Math.max(20, Math.min(rh - 6, cw - 6, small ? 30 : big ? 46 : 36)), t0 = Math.max(0, (rh - ch - 9) / 2), o = '';
       var r1 = function (/** @type {number} */ n) { return Math.round(n * 10) / 10; };
-      M.letters.forEach(function (/** @type {string} */ l, /** @type {number} */ i) { o += Kit.tx(x + i * cw, y, cw, 'kl', Kit.esc(l), 'text-align:center;font-size:13px'); });
+      M.letters.forEach(function (/** @type {string} */ l, /** @type {number} */ i) { o += Kit.tx(x + i * cw, y, cw, 'kl', Kit.esc(l), 'text-align:center;font-size:' + (big ? 16 : 13) + 'px'); });
       M.cells.forEach(function (/** @type {any} */ c, /** @type {number} */ i) {
         if (!c) return;
         var num = '<span class="a fc num" style="left:' + r1((cw - ch) / 2) + 'px;top:' + r1(t0) + 'px;width:' + r1(ch) + 'px;height:' + r1(ch) + 'px;border-radius:50%;font-size:' +
-          (small ? 15 : 17) +
+          (small ? 15 : big ? 24 : 17) +
           'px;font-weight:' + (c.today ? 700 : 500) + ';' + (c.today ? 'background:' + CAL_RED + ';color:#fff;text-shadow:none' : c.weekend ? 'color:' + Kit.v('ink-2', 'rgba(255,255,255,0.68)') :
             '') +
           (c.sel && !c.today ? ';box-shadow:inset 0 0 0 2px ' + Kit.v('ink', 'rgba(255,255,255,0.94)') : '') + '">' + c.n + '</span>';
@@ -466,11 +622,13 @@
     // WHAT IS COMING for a list: from now on, today's first and then each later day's (`days` of them), each { e, day, i } -- an event is
     // listed once, under the day it first shows
     /** @param {any[]} evs @param {Date} d0 @param {Date} now @param {number} days */
-    function upcoming(evs, d0, now, days) {
+    // (`past`, Show Finished Events: today's that have ended too, drawn quiet)
+    /** @param {boolean} [past] */
+    function upcoming(evs, d0, now, days, past) {
       var out = /** @type {any[]} */ ([]), seen = /** @type {any[]} */ ([]);
       for (var i = 0; i < days; i++) {
-        var d = addDays(d0, i);
-        onDay(evs, d).filter(function (e) { return e.end > now && seen.indexOf(e) < 0; }).forEach(function (e) { seen.push(e); out.push({ e: e, day: d, i: i }); });
+        var d = addDays(d0, i), keep = past && !i;
+        onDay(evs, d).filter(function (e) { return (keep || e.end > now) && seen.indexOf(e) < 0; }).forEach(function (e) { seen.push(e); out.push({ e: e, day: d, i: i }); });
       }
       return out;
     }
