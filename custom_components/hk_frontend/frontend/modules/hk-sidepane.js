@@ -110,7 +110,7 @@
     });
   }
   // ------------------------------------------------------------ end of the parts loader
-  var C, CAL, calLoad, clientNow, DRAWN_W, fit, has, headsOn, HkSidePane, KINDS, LOST, MAX, met, musicFlag, NOTES, ORDER,
+  var C, CAL, calLoad, clientNow, DRAWN_W, fit, graceEnd, has, headsOn, HkSidePane, KINDS, LOST, MAX, met, musicFlag, musicOf, NOTES, ORDER,
       place, saverList, SEC, setting, shown, SIZES, swapped, TODO, todoAdd, todoCheck, todoOf, wants, WIDTHS;
   // what each slot is now (a Switch To whose rule holds), for shown()
   function swapper(c) { return function (s) { return swapped(s, c, has); }; }
@@ -174,7 +174,7 @@
   // A BAND'S ROOM at the page's foot: the view's margin (hk-menu.js keeps its
   // sides, the tab bar its padding), so a page that scrolls ends above it
   // ...AND AT ITS TOP (a band at the top, 2026-11-28): the view starts under it (a Home Grid starts under it by itself:
-  // --hk-pane-t)
+  // --hk-home-pane-t)
   function homeBand(h, top) {
     var de = document.documentElement, b = h && !top ? h + 'px' : '', t = h && top ? h + 'px' : '';
     if (!de || !de.style) return;
@@ -193,13 +193,21 @@
   // its room on <html> (hk-menu.js narrows the page, hk-tabbar.js keeps
   // clear; a band's height for the page's foot), and the word it changed
   // (a band at the top: its height as --hk-pane-t, and html[hk-pane-top])
+  // ...A BAND'S HEIGHT NOT ON <html> (2026-12-04, the Kitchen tablet): a custom property written on <html> is inherited by
+  // every element of the document, and every one had its style worked out again -- 40-45 ms on that tablet, at every
+  // swipe to and from Home, where a Home Only band comes and goes. Nothing reads it there: a Home Grid takes its room
+  // from --hk-home-pane-b / -t (homeBand, the same on every page), and the tab bar writes a band's height into its one
+  // rule for the view's height (hk-tabbar.js barRoomCss), from published(). The words on <html> cost nothing to change.
+  var PUB = { l: 0, r: 0, b: 0, t: 0 };
   function publish(side, w, bandH, top) {
     var de = document.documentElement;
     if (!de || !de.style) return;
     var l = side === 'left' && w ? w + 'px' : '', r = side === 'right' && w ? w + 'px' : '', b = bandH && !top ? bandH + 'px' : '', t = bandH && top ? bandH + 'px' : '';
+    var now = { l: parseFloat(l) || 0, r: parseFloat(r) || 0, b: parseFloat(b) || 0, t: parseFloat(t) || 0 };
     if (de.style.getPropertyValue('--hk-pane-l') === l && de.style.getPropertyValue('--hk-pane-r') === r &&
-        de.style.getPropertyValue('--hk-pane-b') === b && de.style.getPropertyValue('--hk-pane-t') === t) return;
-    [['--hk-pane-l', l], ['--hk-pane-r', r], ['--hk-pane-b', b], ['--hk-pane-t', t]].forEach(function (x) {
+        PUB.b === now.b && PUB.t === now.t) return;
+    PUB = now;
+    [['--hk-pane-l', l], ['--hk-pane-r', r]].forEach(function (x) {
       if (x[1]) de.style.setProperty(x[0], x[1]); else de.style.removeProperty(x[0]);
     });
     if (l || r || b || t) de.setAttribute('hk-pane', l ? 'left' : r ? 'right' : 'band'); else de.removeAttribute('hk-pane');
@@ -436,7 +444,30 @@
   }
 
   var dash = null;
+  // THE PANE LOOKS AGAIN WHEN IT HAS SOMETHING NEW (2026-12-05, the Kitchen tablet at rest on Home: its sync each second --
+  // what it shows, where, whether anything plays -- was 1.2 s of every two minutes, for a drawing that changes when a state
+  // it reads changes or its half minute turns). What it read as it synced is kept, as a card's is (hkShell.watched); a
+  // state push or the second's tick syncs it only when one of those has changed since, its half minute has turned, 15 s
+  // have passed, or a stopped song's grace has run out. What it hears of (a page, the look, the settings, the
+  // screensaver) syncs it as before; in Home Assistant, every time.
+  var STILL = null, syncedAt = 0;
+  function due() {
+    var now = Date.now();
+    if (!STILL) return true;
+    if (Math.floor(now / 30000) !== Math.floor(syncedAt / 30000) || now - syncedAt >= 15000) return true;
+    var ge = graceEnd ? graceEnd() : 0;
+    if (ge > syncedAt && ge <= now) return true;
+    return !STILL();
+  }
   function sync() {
+    var SH = window.hkShell;
+    syncedAt = Date.now();
+    STILL = null;
+    if (!SH || !SH.watched) { syncNow(); return; }
+    var w = SH.watched(syncNow, true);
+    if (w && w.still) STILL = w.still; else syncNow();
+  }
+  function syncNow() {
     var sp = paneOf(), c = clientNow();
     var W = IW() || 0, H = IH() || 0;
     var g = sp && sp.dashboard, on = !!(sp && g && wants(g.show, isHome()));
@@ -485,7 +516,7 @@
     }
     homeBand(hb, ht);
     publish(up && p.kind === 'side' ? sp.side : null, up && p.kind === 'side' ? p.w : 0, up && p.kind === 'band' ? p.h : 0, top);
-    // (a Home Grid takes the band off its own height and, at the top, starts under it: hk-layout.js --hk-pane-b / --hk-pane-t --
+    // (a Home Grid takes the band off its own height and, at the top, starts under it: hk-layout.js --hk-home-pane-b / -t --
     // so a swipe from Home to a page with no band lands with nothing of the page's own to move)
     bandRoom(up && p.kind === 'band' && !(grid && grid.isConnected) ? p.h : 0, top);
     if (dash) dress(dash, dash.show({ list: list, place: p, side: sp ? sp.side : 'right', doorbell: door }));
@@ -556,6 +587,7 @@
   function pushed() {
     var now = Date.now(), wait = (darkNow() ? DARK_MS : 1000) - (now - lastPush);
     if (wait > 0) { if (!pushLate) pushLate = setTimeout(function () { pushLate = 0; pushed(); }, wait); return; }
+    if (!due()) return;
     lastPush = now; soon();
   }
   function wire() {
@@ -598,8 +630,8 @@
   function runParts() {
     var K = kit();
     PARTS.forEach(function (file) { window.hkSidePaneParts[partKey(file)](K); });
-    C = K.C; CAL = K.CAL; calLoad = K.calLoad; clientNow = K.clientNow; DRAWN_W = K.DRAWN_W; fit = K.fit; has = K.has;
-    headsOn = K.headsOn; HkSidePane = K.HkSidePane; KINDS = K.KINDS; LOST = K.LOST; MAX = K.MAX; met = K.met; musicFlag = K.musicFlag;
+    C = K.C; CAL = K.CAL; calLoad = K.calLoad; clientNow = K.clientNow; DRAWN_W = K.DRAWN_W; fit = K.fit; graceEnd = K.graceEnd; has = K.has;
+    headsOn = K.headsOn; HkSidePane = K.HkSidePane; KINDS = K.KINDS; LOST = K.LOST; MAX = K.MAX; met = K.met; musicFlag = K.musicFlag; musicOf = K.musicOf;
     NOTES = K.NOTES; ORDER = K.ORDER; place = K.place; saverList = K.saverList; SEC = K.SEC; setting = K.setting;
     shown = K.shown; SIZES = K.SIZES; swapped = K.swapped; TODO = K.TODO; todoAdd = K.todoAdd; todoCheck = K.todoCheck; todoOf = K.todoOf;
     wants = K.wants; WIDTHS = K.WIDTHS;
@@ -623,6 +655,8 @@
       // (where pages cross-fade: with its page, over the same time -- fade, above)
       fade: function (toPath, ms) { try { fade(toPath, ms); } catch (e) { /* not drawn */ } },
       room: function (toPath) { try { return roomFor(toPath); } catch (e) { return null; } },
+      // the room it takes now, in px: { l, r, b, t } (publish; a band's height is on no element)
+      published: function () { return { l: PUB.l, r: PUB.r, b: PUB.b, t: PUB.t }; },
       // (does the page there bring the pane -- a band as a side pane: hk-pageswipe.js place, the pane waiting beside it)
       comes: function (toPath) { try { return paneChange(toPath) < 0; } catch (e) { return false; } },
       navigationRoom: navigationRoom,
@@ -651,7 +685,8 @@
       previewHouse: function (on) { if (HOUSE === !!on) return; HOUSE = !!on; sync(); },
       // tests
       _: { shown: shown, swapped: swapped, fit: fit, place: place, wants: wants, saverList: saverList, has: has, ringing: ringing, SEC: SEC, met: met, headsOn: headsOn,
-           publish: publish, musicFlag: musicFlag, NOTES: NOTES, TODO: TODO, CAL: CAL, calLoad: calLoad, todoOf: todoOf, LOST: LOST }
+           publish: publish, musicFlag: musicFlag, musicOf: musicOf, NOTES: NOTES, TODO: TODO, CAL: CAL, calLoad: calLoad, todoOf: todoOf, LOST: LOST,
+           due: due, sync: sync }
     };
   });
 })();

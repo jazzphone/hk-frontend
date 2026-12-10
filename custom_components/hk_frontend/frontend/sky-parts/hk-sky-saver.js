@@ -90,20 +90,32 @@
     // the loop is past its streak (which shows only at the loop's start) -- so a
     // sky the saver holds between slides can never move one mid-flight. A few
     // looks a minute: often while it runs, seldom while it is held.
+    // HELD WEAKLY (2026-12-01, the performance pass's soak): a sky made for a page that was let go before it was ever shown
+    // was never connected, so its timer looked again every 15 s for the life of the tablet's page -- and kept the whole sky,
+    // and the page under it, one more for each such page. The timer holds the elements weakly now: a sky in the page, or one
+    // the screensaver holds between slides, is still there and still re-aimed; one nothing else holds goes, and so does its
+    // timer. (`aim` is handed the element, and made outside any drawing, so it holds none of its own.)
     function reaim(el, anim, period, aim) {
       var ms = period * 1000, seen = false, done = null;
       var RUN = Math.min(5000, ms / 4), HELD = 15000;
+      var weak = typeof WeakRef === 'function', elRef = weak ? new WeakRef(el) : null, animRef = weak ? new WeakRef(anim) : null;
+      if (weak) { el = null; anim = null; }
       function tick() {
-        if (!el.isConnected) { if (!seen) setTimeout(tick, HELD); return; }   // rebuilt: stop
+        var e = elRef ? elRef.deref() : el, an = animRef ? animRef.deref() : anim;
+        if (!e || !an) return;                                                      // let go: nothing else held it
+        if (!e.isConnected) { if (!seen) setTimeout(tick, HELD); return; }   // rebuilt: stop
         seen = true;
-        var a = anim.getAnimations ? anim.getAnimations()[0] : null;
+        var a = an.getAnimations ? an.getAnimations()[0] : null;
         var t = a && a.playState === 'running' && a.effect ? a.effect.getComputedTiming() : null;
         if (!t || typeof t.progress !== 'number') { setTimeout(tick, HELD); return; }   // hidden or held
-        if (t.currentIteration !== done && t.progress > 0.1 && t.progress < 0.9) { done = t.currentIteration; aim(); }
+        if (t.currentIteration !== done && t.progress > 0.1 && t.progress < 0.9) { done = t.currentIteration; aim(e); }
         setTimeout(tick, RUN);
       }
       setTimeout(tick, RUN);
     }
+    // (made here, not where a sky is drawn: a function made there shares that drawing's scope, and would hold its layer)
+    function meteorAimNow(ss) { meteorAim(ss, Math.random); }
+    function fireworkAimNow(e) { fireworkAim(e, Math.random); }
     function meteorAim(ss, rnd) {
       var right = rnd() < 0.5, a = 16 + rnd() * 24;
       ss.style.left = (right ? 8 + rnd() * 52 : 40 + rnd() * 52).toFixed(1) + '%';
@@ -145,7 +157,7 @@
         meteorAim(ss, rnd);
         if (!mc) return;                   // Off: drawn for the streams after, never shown
         if (mc !== 1) lvCycleOn(i, host, 'hk-meteor', md0, mc, '--md');
-        reaim(ss, i, md, function () { meteorAim(ss, Math.random); });
+        reaim(ss, i, md, meteorAimNow);
         ss.appendChild(i);
         host.appendChild(ss);
       });
@@ -203,7 +215,7 @@
         fireworkAim(e, rnd);
         if (!fc) return;                   // Off: drawn, never shown
         if (fc !== 1) lvCycleOn(e, host, 'hk-fw', fd0, fc, '--fd');
-        reaim(e, e, fd, function () { fireworkAim(e, Math.random); });
+        reaim(e, e, fd, fireworkAimNow);
         host.appendChild(e);
       });
     }
@@ -264,7 +276,7 @@
         b.style.top = ay(y);
         b.style.width = ax(w);
         b.style.height = ay(h);
-        b.style.backgroundImage = 'url("' + BASE + 'birthday-' + c.cluster + '-' + light + '.webp' + VER + '")';
+        b.style.backgroundImage = 'url("' + K.art('birthday-' + c.cluster + '-' + light + '.webp') + '")';
         b.style.setProperty('--ox', ((at[0] - x) / w * 100).toFixed(2) + '%');
         b.style.setProperty('--oy', ((at[1] - y) / h * 100).toFixed(2) + '%');
         var r = 1.4 + rnd() * 1.2;
@@ -291,7 +303,7 @@
         d.dataset.suffix = suffix;
         d.style.left = ax(b[0]); d.style.top = ay(b[1]);
         d.style.width = ax(b[2]); d.style.height = ay(b[3]);
-        d.style.backgroundImage = 'url("' + BASE + 'birthday-props-' + light + suffix + '.webp' + VER + '")';
+        d.style.backgroundImage = 'url("' + K.art('birthday-props-' + light + suffix + '.webp') + '")';
         host.appendChild(d);
       });
     }
@@ -311,7 +323,7 @@
         }
         if (file === shown || file === want) return;
         want = file;
-        var url = BASE + file + VER, im = new Image();
+        var url = K.art(file), im = new Image();
         var ready = function () {
           if (want !== file || !layers[0].isConnected) return;
           var next = layers[1 - top];
@@ -444,7 +456,7 @@
         // the balloons follow the light (their background-image cross-fades)
         // (the props are rebuilt when the light changes: bx's key has it)
         Array.prototype.forEach.call(bx.querySelectorAll('.bln'), function (b) {
-          var url = 'url("' + BASE + 'birthday-' + b.dataset.cluster + '-' + light + '.webp' + VER + '")';
+          var url = 'url("' + K.art('birthday-' + b.dataset.cluster + '-' + light + '.webp') + '")';
           if (b.style.backgroundImage !== url) b.style.backgroundImage = url;
         });
       }
@@ -456,6 +468,7 @@
           var s = read(client, opts && opts.entity);
           if (skyOnly) s.season = '';            // no decorations either
           paint(el, s);
+          if (K.clockWatch) K.clockWatch(el);       // its own clock (hk-sky-api.js)
           // an overcast or wet day darkens the land with the sky
           var dim = 1 - 0.3 * clamp((s.cover - 0.4) / 0.6, 0, 1) - (s.wet && s.wet.rate > 0 ? 0.08 : 0);
           el.style.setProperty('--landB', dim.toFixed(3));
@@ -464,7 +477,7 @@
           return s;
         },
         // the screen is dark (Fully's own screensaver, the page hidden): hold still
-        pause: function (on) { el.classList.toggle('held', !!on); },
+        pause: function (on) { el.classList.toggle('held', !!on); if (K.clockKick) K.clockKick(); },
         landShown: function () { return landF.shown(); },
         lightsShown: function () { return lightF.shown(); },
         destroy: function () {
@@ -509,7 +522,7 @@
     function fallImg(name) {
       var im = fallImgs[name];
       if (!im && typeof Image === 'undefined') return null;          // a test harness
-      if (!im) { im = fallImgs[name] = new Image(); im.decoding = 'async'; im.src = BASE + name + VER; }
+      if (!im) { im = fallImgs[name] = new Image(); im.decoding = 'async'; im.src = K.art(name); }
       return im.complete && im.naturalWidth ? im : null;
     }
     function fallDraw(deckEl, name, tile, res) {
@@ -692,7 +705,7 @@
     // `sw`: one of its smaller soft copies (cloud_art.py SOFT_WIDTHS), or 0
     function rcSrc(c, light, sw) {
       if (light === 'grey' && c.set === 'overcast-deck') light = 'day';
-      return RC_BASE + c.id + '-' + light + (sw ? '-w' + sw : '') + '.webp' + VER;
+      return K.art('clouds/' + c.id + '-' + light + (sw ? '-w' + sw : '') + '.webp');
     }
     function rcUrl(c, light, sw) { return 'url(' + rcSrc(c, light, sw) + ')'; }
     // DEPTH OF FIELD: the copy a cloud is drawn from. `soften` is how many

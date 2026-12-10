@@ -58,6 +58,9 @@
 //  - Layers are only present when they have something to draw; stars do not
 //    animate at all, because drift is imperceptible on a star field and it is
 //    the one layer that would have to overhang a full tile to loop.
+//  - In Chromium nothing in the sky draws a frame it does not need: every
+//    animation is held at playbackRate 0 and stepped by the sky's one clock
+//    when it has moved about a pixel (hk-sky-api.js).
 //  - Animations pause on visibilitychange. A wall tablet spends most of its
 //    life behind the Fully screensaver, and a running compositor there is the
 //    difference between an idle tablet and one warm to the touch all night.
@@ -140,13 +143,18 @@
   }
   // ------------------------------------------------------------ end of the parts loader
   var announce, applyHidden, auroraDraw, BASE, birthdays, BRANCH_IMG, build, CANOPY_IMG, CEIL_FADE, ceilCanvases,
-      ceilDraw, ceilRelight, cloudsPending, container, daysUntil, drifting, FOCUS_DEVICE, focusCheck, FOG_IMG,
+      ceilDraw, ceilRelight, clockInfo, clockSet, cloudsPending, container, daysUntil, drifting, FOCUS_DEVICE, focusCheck, FOG_IMG,
       FRONT_Z, holidayLand, holidayLights, kfScale, landFile, landLight, landSeason, LV_KNOBS, lvCount, lvOf, lvRange,
       moves, NARROW_HALF, NARROW_SOLID, NEAR_ART, nearFlat, paint, paintAlbum, paintPhoto, paintRealClouds,
       paintSeasonalEffects, paintStatic, paintWall, pct, PHOTO_UNDER, plannedFor, preview, rcLight, rcPlan, rcTidy, read, register,
       renderFlat, setGround, resolve, rng, scene, schedule, selfDrive, selfRender, SH, showNow, skySig, sleeping, SLEIGH, stateTick,
-      STATIC, sunKelvin, SURPRISE, surpriseFor, swipeCover, swiping, teardown, tintStops, treatedPhoto, VER, watch,
+      STATIC, sunKelvin, SURPRISE, surpriseFor, swipeCover, swiping, teardown, tintStops, treatedPhoto, VER, watch, flatImage,
       WEB_IMG, WITCH_CYCLE, WITCH_FADE, WITCH_FLIGHT, WITCH_IMG, witchPath, XDECOR, XGLOW;
+
+  // THE TEXTURES EVERY SKY DRAWS, asked for under the build's id (Mantel's hkV, 2026-12-01): bare, each load asked the server
+  // again for each before the sky could draw it, and the tablet app keeps only stamped files on its own disk. HK Frontend has
+  // no hkV and asks for them as ever (VER's note, hk-sky-season.js).
+  function shipped(file) { var u = BASE + file + VER; return window.hkV ? window.hkV(u) : u; }
 
   ST.quietIds = { ents: null, room: '', ids: [] };
 
@@ -364,7 +372,7 @@
     announce = K.announce; resolve = K.resolve; applyHidden = K.applyHidden; auroraDraw = K.auroraDraw; BASE = K.BASE;
     birthdays = K.birthdays; BRANCH_IMG = K.BRANCH_IMG; build = K.build; CANOPY_IMG = K.CANOPY_IMG;
     CEIL_FADE = K.CEIL_FADE; ceilCanvases = K.ceilCanvases; ceilDraw = K.ceilDraw; ceilRelight = K.ceilRelight;
-    cloudsPending = K.cloudsPending; container = K.container; daysUntil = K.daysUntil; drifting = K.drifting;
+    clockInfo = K.clockInfo; clockSet = K.clockSet; cloudsPending = K.cloudsPending; container = K.container; daysUntil = K.daysUntil; drifting = K.drifting;
     FOCUS_DEVICE = K.FOCUS_DEVICE; focusCheck = K.focusCheck; FOG_IMG = K.FOG_IMG; FRONT_Z = K.FRONT_Z;
     holidayLand = K.holidayLand; holidayLights = K.holidayLights; kfScale = K.kfScale; landFile = K.landFile;
     landLight = K.landLight; landSeason = K.landSeason; LV_KNOBS = K.LV_KNOBS; lvCount = K.lvCount; lvOf = K.lvOf;
@@ -377,7 +385,7 @@
     renderFlat = K.renderFlat; setGround = K.setGround; rng = K.rng; scene = K.scene; schedule = K.schedule; selfDrive = K.selfDrive;
     selfRender = K.selfRender; SH = K.SH; showNow = K.showNow; skySig = K.skySig; sleeping = K.sleeping;
     SLEIGH = K.SLEIGH; stateTick = K.stateTick; STATIC = K.STATIC; sunKelvin = K.sunKelvin; SURPRISE = K.SURPRISE;
-    surpriseFor = K.surpriseFor; swipeCover = K.swipeCover; swiping = K.swiping; teardown = K.teardown;
+    surpriseFor = K.surpriseFor; swipeCover = K.swipeCover; flatImage = K.renderFlatImage; swiping = K.swiping; teardown = K.teardown;
     tintStops = K.tintStops; treatedPhoto = K.treatedPhoto; VER = K.VER; watch = K.watch; WEB_IMG = K.WEB_IMG;
     WITCH_CYCLE = K.WITCH_CYCLE; WITCH_FADE = K.WITCH_FADE; WITCH_FLIGHT = K.WITCH_FLIGHT; WITCH_IMG = K.WITCH_IMG;
     witchPath = K.witchPath; XDECOR = K.XDECOR; XGLOW = K.XGLOW;
@@ -408,7 +416,7 @@
 
       // Static: drift on a star field is imperceptible, and animating it would
       // mean overhanging a full 1024px tile to loop seamlessly.
-      '#hk-sky .stars{background:url(' + BASE + 'stars.png' + VER + ') repeat;',
+      '#hk-sky .stars{background:url(' + shipped('stars.png') + ') repeat;',
       '  background-size:1024px 1024px;opacity:var(--starO);transition:opacity 6s linear}',
 
       '#hk-sky .moon{inset:auto;width:var(--moonS);height:var(--moonS);',
@@ -465,12 +473,12 @@
       // .png it fetched, and a vanished file is a 404 -- and a missing
       // mask-image is a solid tinted slab, not no clouds); they are removed
       // in a later change, once every page has loaded on the .webp URLs.
-      '#hk-sky .cl.a{--tw:1280px;--thf:.66;-webkit-mask-image:url(' + BASE + 'clouds-a.webp' + VER + ');',
-      '  mask-image:url(' + BASE + 'clouds-a.webp' + VER + ')}',
-      '#hk-sky .cl.b{--tw:880px;--thf:.54;-webkit-mask-image:url(' + BASE + 'clouds-b.webp' + VER + ');',
-      '  mask-image:url(' + BASE + 'clouds-b.webp' + VER + ')}',
-      '#hk-sky .cl.c{--tw:560px;--thf:.42;-webkit-mask-image:url(' + BASE + 'clouds-c.webp' + VER + ');',
-      '  mask-image:url(' + BASE + 'clouds-c.webp' + VER + ')}',
+      '#hk-sky .cl.a{--tw:1280px;--thf:.66;-webkit-mask-image:url(' + shipped('clouds-a.webp') + ');',
+      '  mask-image:url(' + shipped('clouds-a.webp') + ')}',
+      '#hk-sky .cl.b{--tw:880px;--thf:.54;-webkit-mask-image:url(' + shipped('clouds-b.webp') + ');',
+      '  mask-image:url(' + shipped('clouds-b.webp') + ')}',
+      '#hk-sky .cl.c{--tw:560px;--thf:.42;-webkit-mask-image:url(' + shipped('clouds-c.webp') + ');',
+      '  mask-image:url(' + shipped('clouds-c.webp') + ')}',
       // Clouds: Realistic (paintRealClouds): one box per cloud, moved by its
       // transform alone; its two <i> are its lighting now and, only while the
       // light changes, the next. At rest (Animations off, reduced motion) a
@@ -545,7 +553,7 @@
       // is calibrated against.
       // On /hk/ the grain revalidates like every other texture, so the URL is
       // plain and goes through BASE with the others.
-      '#hk-sky .grain{background-image:url(' + BASE + 'grain.png' + VER + ');',
+      '#hk-sky .grain{background-image:url(' + shipped('grain.png') + ');',
       '  background-repeat:repeat;background-size:512px 512px;',
       '  mix-blend-mode:overlay;opacity:var(--grainO,0);transition:opacity 1.2s linear}',
 
@@ -1622,6 +1630,9 @@
       _force: function (v) { ST.FORCE = v || null; return ST.FORCE; },
       // Sky Lab's Show Me Now: the next crossing of everything that crosses, now
       showNow: function () { return showNow(ST.mounted); },
+      // the sky's one clock (hk-sky-api.js): whether it runs here, its skies, its ticks and steps so far
+      clock: function () { return clockInfo(); },
+      _clock: function (on) { return clockSet(on); },
       // Liveliness internals, for tests/test_liveliness.js
       _lv: { lvOf: lvOf, lvRange: lvRange, lvCount: lvCount, kfScale: kfScale, KNOBS: LV_KNOBS },
       // hkSky._pin({season:'halloween', elev:-20, cond:'clear'}) holds a scene
@@ -1654,6 +1665,7 @@
       _surprises: SURPRISE,
       _paintStatic: paintStatic,
       _paintWall: paintWall,
+      _flatImage: function (layer, pic, look, color) { return flatImage(layer, pic, look, color); },   // tests: Flat's kept pictures
       _static: STATIC,
       _build: build,
       _mounted: function () { return ST.mounted; },

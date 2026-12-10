@@ -141,6 +141,10 @@
       return t;
     }
     var FLAT = { light: flatTokens(true), dark: flatTokens(false) };
+    // (each look's tokens as one declaration list: put on a card in one go -- ~80 setProperty calls a card were 74 ms
+    // for a page of sixty on the Kitchen tablet, the same as one cssText 17, 2026-12-05)
+    var FLAT_TEXT = {};
+    Object.keys(FLAT).forEach(function (k) { FLAT_TEXT[k] = Object.keys(FLAT[k]).map(function (n) { return n + ':' + FLAT[k][n]; }).join(';'); });
 
     // Shared by owned shadow roots and light-DOM overlays. No DOM traversal.
     // `keepMotion`: a card whose motion is its content -- the charts drawing
@@ -185,7 +189,34 @@
         p + ' :focus-visible:not([tabindex="-1"]){outline:2px solid var(--hk-accent,#0a84ff);outline-offset:3px}' +
         p + ' [tabindex="-1"]:focus{outline:none}';
     }
-    var FLAT_ROOTS = new Set();
+    // THE FLAT LOOK'S ROOTS, re-toned when the look changes (syncFlat), held weakly (2026-12-01, the follow-up): a strong Set
+    // let go of what had left the page only at a look change, so on a Flat screen every plate a session ever drew stayed.
+    // A WeakRef each, the dead ones dropped as the list doubles; where there is no WeakRef, a plain Set as before.
+    var FLAT_ROOTS = typeof WeakRef === 'function' ? weakRoots() : new Set();
+    function weakRoots() {
+      /** @type {any[]} */ var refs = [];
+      var at = 64, has = new WeakMap();
+      return {
+        add: function (/** @type {any} */ el) {
+          if (has.has(el)) return;
+          var r = new WeakRef(el);
+          has.set(el, r);
+          refs.push(r);
+          if (refs.length >= at) { refs = refs.filter(function (x) { return !!x.deref(); }); at = Math.max(64, refs.length * 2); }
+        },
+        delete: function (/** @type {any} */ el) {
+          var r = has.get(el);
+          if (!r) return false;
+          has.delete(el);
+          refs = refs.filter(function (x) { return x !== r; });
+          return true;
+        },
+        forEach: function (/** @type {(el: any) => void} */ fn) {
+          refs.slice().forEach(function (r) { var el = r.deref(); if (el) fn(el); });
+        },
+        get size() { return refs.filter(function (x) { return !!x.deref(); }).length; }
+      };
+    }
     // A SHEET FLAT ON ITS OWN (the Home block's Sheet option, 2026-11-13, the owner: "the main goal is to make it easier on the
     // tablet to run"): `hk-flat-force` (light or dark) on an element makes it and everything inside it Flat whatever the screen
     // wears. Looked up once a card is in the page (it never moves between sheets) and kept; null where none says so.
@@ -215,6 +246,11 @@
       return g && p && p.hasAttribute && p.hasAttribute('data-bare') ? g : null;
     }
     function flatTone(el) {
+      // (A CARD NOT PUT ANYWHERE YET doesn't know whether it is inside another (place, at connect): toned then, every
+      // block of a grid took Flat's ~80 tokens and gave them back as it went in -- the page's cards are made and told
+      // before they are put in. Its connectedCallback tones it, 2026-12-05 -- an HkBase's does; any other surface, an
+      // overlay toned before it goes on the page, is toned now as before.)
+      if (el.isConnected === false && el._hkNested === undefined && el instanceof HkBase) return;
       var a = renderingAt(el);
       var key = a.flat ? (el._hkFlatKind === 'music' ? 'dark' : bareGround(el) || a.theme) : '';
       var own = !!key && (!el._hkNested || !!el._hkFlatKind);
@@ -232,13 +268,13 @@
         el.getAnimations({ subtree: true }).forEach(function (a) { try { a.cancel(); } catch (e) { /* already ended */ } });
       }
       if (still && el._progAnim) { try { el._progAnim.cancel(); } catch (e) {} el._progAnim = null; }
+      var had = el._hkFlatTone;
       el._hkFlatTone = key;
       el._hkStill = still;
       if (key) el.setAttribute('hk-flat', key); else if (el.removeAttribute) el.removeAttribute('hk-flat');
       if (still) el.setAttribute('hk-still', ''); else if (el.removeAttribute) el.removeAttribute('hk-still');
-      Object.keys(FLAT.light).forEach(function (k) {
-        if (own) el.style.setProperty(k, FLAT[key][k]); else if (wasFlat) el.style.removeProperty(k);
-      });
+      if (own) { if (!(wasFlat && had === key)) el.style.cssText += ';' + FLAT_TEXT[key]; }
+      else if (wasFlat) Object.keys(FLAT.light).forEach(function (k) { el.style.removeProperty(k); });
     }
 
     // ARTWORK THROUGH HOME ASSISTANT. Almost every album cover
@@ -939,16 +975,23 @@
     // hasOwnProperty, not a plain lookup: static properties are INHERITED, so a
     // subclass would otherwise find HkBase's sheet and every card in the file
     // would share the base's CSS with none of its own.
+    // EACH CLASS'S SHEETS: the base's and Flat's made once for every card, the class's own between them, in the order one
+    // sheet had them (2026-12-05, the Kitchen tablet: each card class parsed the whole base and Flat again in its one sheet,
+    // 61 ms of a first visit to Climate). An engine without constructable sheets: null, and a <style> (HkBase).
+    var SHARED_SHEETS = null;
+    function sharedSheet(text) { var sh = new CSSStyleSheet(); sh.replaceSync(text); return sh; }
     function sheetFor(ctor) {
       if (!Object.prototype.hasOwnProperty.call(ctor, '_hkSheet')) {
-        var sheet = null;
+        var sheets = null;
         try {
-          sheet = new CSSStyleSheet();
-          sheet.replaceSync(BASE_CSS + (ctor.CSS || '') + flatCss(null, !!ctor.FLAT_MOTION));
+          if (!SHARED_SHEETS) SHARED_SHEETS = { base: sharedSheet(BASE_CSS), flat: {} };
+          var motion = !!ctor.FLAT_MOTION;
+          var flat = SHARED_SHEETS.flat[motion] || (SHARED_SHEETS.flat[motion] = sharedSheet(flatCss(null, motion)));
+          sheets = [SHARED_SHEETS.base, sharedSheet(ctor.CSS || ''), flat];
         } catch (e) {
-          sheet = null;              // older engine -> <style> fallback below
+          sheets = null;             // older engine -> <style> fallback below
         }
-        ctor._hkSheet = sheet;
+        ctor._hkSheet = sheets;
       }
       return ctor._hkSheet;
     }
@@ -967,10 +1010,17 @@
     // not on the hope that some unrelated state changes soon. A card on a cached,
     // detached view catches up on its next state push, because its _hkGen is behind.
     var GEN = { n: 0 };
+    // (the cards gone are let go as the list doubles, not only at the next module or setting: every card a session ever made
+    // stayed in it, a WeakRef each, ~110 a soak cycle on the busy screen -- 2026-12-01)
+    var liveAt = 64;
     function track(el) {
       if (el._hkTracked || typeof WeakRef !== 'function') return;
       el._hkTracked = true;
       ST.LIVE.push(new WeakRef(el));
+      if (ST.LIVE.length >= liveAt) {
+        ST.LIVE = ST.LIVE.filter(function (r) { return !!r.deref(); });
+        liveAt = Math.max(64, ST.LIVE.length * 2);
+      }
     }
 
     // THE SHARED BLUR'S MEMBERS (look.glass = blur; modules/hk-glass.js). A card
@@ -1055,9 +1105,9 @@
       constructor() {
         super();
         this.attachShadow({ mode: 'open' });
-        var sheet = sheetFor(this.constructor);
-        if (sheet && this.shadowRoot.adoptedStyleSheets) {
-          this.shadowRoot.adoptedStyleSheets = [sheet];
+        var sheets = sheetFor(this.constructor);
+        if (sheets && this.shadowRoot.adoptedStyleSheets) {
+          this.shadowRoot.adoptedStyleSheets = sheets.slice();
         } else {
           // Kept so a browser without constructable stylesheets still renders.
           this._style = document.createElement('style');
@@ -1086,7 +1136,10 @@
         // tests/render-audit's reconfig check holds every card to it.
         this._built = false;
         this._onConfig && this._onConfig();
-        this._render();
+        // (made by the view host with its client: fed in this same task, and drawn then, once -- configureFed; a card
+        // that takes its client its own way draws here as before)
+        if (this.__hkFedNext && this._receiveClient === HkBase.prototype._receiveClient) this.__hkUndrawn = true;
+        else this._render();
         if (this.isConnected) glassJoin(this, true);   // `glass: false` may have changed
       }
 
@@ -1132,6 +1185,7 @@
         this._hkClient = client;
       }
       _receiveClient() {
+        this.__hkUndrawn = false;            // (the gate below draws it: its signature is new)
         tone(this, this.client);
         track(this);
         window.hkCardState.receive(this, GEN.n, glassRendered);

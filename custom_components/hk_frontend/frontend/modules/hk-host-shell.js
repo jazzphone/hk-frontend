@@ -128,6 +128,10 @@
     // null when the host does not (HK then uses the service's own address,
     // as in Home Assistant, where Music Assistant keeps its own port).
     serviceUrl: nil,
+    // A PHOTO THE HOST SERVES ITSELF (2026-12-09): photoUrl(path) is the address a page loads one of its photos by
+    // (a background chosen from the host's own albums: under the page's prefix), or null for a path it does not serve
+    // -- HK then loads the path as it is.
+    photoUrl: nil,
     // THE HOST'S OWN PHOTOS for the screensaver (hk-saver.js). photoSource(
     // source): the source this page's screensaver shows instead of the
     // house's `source` (a host may give a screen a photo album of its own),
@@ -157,7 +161,10 @@
     // A LOOK OVER THE WHOLE HOUSE THAT IS NO SCREEN'S NEED: unrecorded(fn) runs fn, whose reads of the
     // client's states (a discovery scan: Laundry's, every entity) a host that keeps only what a screen
     // reads does not count as the screen's. Home Assistant keeps every state anyway: fn, as it is.
-    unrecorded: function (fn) { return fn(); },
+    unrecorded: function (fn) { return fn(); },          // (`kept`, a second argument: no matter here)
+    // WHAT A PIECE OF WORK READ: watched(fn) runs fn and says whether what it read has changed since (still()). Home
+    // Assistant's states say nothing of that here: never still, so the work is done each time, as it always was.
+    watched: function (fn) { return { out: fn(), still: function () { return false; } }; },
     // THE WHOLE HOUSE, ASKED FOR ON PURPOSE: something about to decide what to draw from every state there is (the Home
     // sheet: every room's accessories) says so. The answer is true when they are at hand, or a promise of when they
     // will be: a host that keeps only what a screen reads fetches the rest, and lets it go again afterwards. Home
@@ -256,8 +263,8 @@
    'dashboardRoot', 'viewContainer', 'viewSlot', 'view', 'viewBackground', 'toolbar', 'dashboardConfig', 'onDashboard', 'isDashboard',
    'defined', 'showNotifications', 'keepAwake', 'sidebarData', 'haNav', 'haNavigate', 'openHaMenu', 'hostMenu', 'hostPage', 'settingsHost', 'screensaverEditor', 'settingsLink', 'holdWrites',
      'menuButton',
-   'hostDetail', 'openHostDetail', 'hostToast', 'dialogRoot', 'serviceUrl', 'photoSource', 'listPhotos', 'artSized', 'productName', 'settingsName', 'settingsPlace', 'haPlace',
-   'haName', 'docsUrl', 'notHouseCameraPlatforms', 'kioskAppName', 'unrecorded', 'wholeHouse', 'tabletRoom', 'atTablet', 'skyPlayer'].forEach(function (name) {
+   'hostDetail', 'openHostDetail', 'hostToast', 'dialogRoot', 'serviceUrl', 'photoUrl', 'photoSource', 'listPhotos', 'artSized', 'productName', 'settingsName', 'settingsPlace', 'haPlace',
+   'haName', 'docsUrl', 'notHouseCameraPlatforms', 'kioskAppName', 'unrecorded', 'watched', 'wholeHouse', 'tabletRoom', 'atTablet', 'skyPlayer'].forEach(function (name) {
     shell[name] = function () {
       try { return get(name).apply(shell, arguments); } catch (e) {
         return name === 'onDashboard' ? true : FALSE[name] ? false : WORDS[name] ? NONE[name].apply(shell, arguments) : null;

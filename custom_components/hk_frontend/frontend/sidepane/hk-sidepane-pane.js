@@ -54,6 +54,7 @@
     // the shown <img> each downloaded it -- Mantel sends camera pictures "no-store", so the browser kept neither. The
     // copy before is let go once nothing can still be drawing it.
     var BLOB_KEEP_MS = 30000;
+    var QUEUE_QUIET_MS = 1000;   // Up Next still this long after its list last moved: the pane's tick draws again
     function stillBlob(url) {
       if (typeof fetch !== 'function' || typeof URL === 'undefined' || !URL.createObjectURL) return Promise.resolve(url);
       return fetch(url, { credentials: 'same-origin', cache: 'no-store' }).then(function (r) {
@@ -73,6 +74,9 @@
     var TV_TRIES = [0];
     // (drawing a band: a section's own band forms, 2026-11-28)
     var BAND = false;
+    // (fonts that came in after a draw: the same words may now fit differently, so a drawing is not kept across them -- _draw)
+    var FONTS = { n: 0 };
+    try { document.fonts.addEventListener('loadingdone', function () { FONTS.n += 1; }); } catch (e) { /* no font loading API */ }
     // whether a pane draws them: a Pages-screen widget never; the screensaver's pane by its own switch (saver_headings,
     // 2026-11-23, the owner: headings on the screensaver's pane but not the dashboard's), every other by `headings`
     /** @param {string|null} mode @param {any} sp */
@@ -458,7 +462,8 @@
         var url = ctx.still(id);
         return '<div class="sec cam2 ' + s + '" data-k="camera" data-size="' + s + '" data-cam="' + esc(id) + '" data-name="' + (sec.name || 'hide') + '">' +
           '<span class="cg" aria-hidden="true">' + icon(KINDS.camera[1]) + '</span>' +
-          (url ? '<img alt="" src="' + esc(url) + '">' : '') + '<span class="cn">' + esc(nameOf(st, id)) + '</span></div>';
+          // (its address put on after the drawing, _stillsIn: a still refreshed in place every ten seconds is not a new drawing)
+          (url ? '<img alt="" data-still>' : '') + '<span class="cn">' + esc(nameOf(st, id)) + '</span></div>';
       },
       timers: function (s, sec, c) {
         var t = timersOf(c);
@@ -828,8 +833,14 @@
         }
         // (its sheet drawn again with the design values, once hkCards has come)
         if (!this._cssFull && cssReady()) { this._cssFull = true; this._root.querySelector('style').textContent = css(); }
-        var band = o.place.kind === 'band', W = this.clientWidth || (band ? window.innerWidth : o.place.w) || DRAWN_W;
-        var H = this.clientHeight || (band ? o.place.h : window.innerHeight) || 800;
+        // (ITS SIZE, measured again only when what sets it changed -- its own place and box (its inline style, written by
+        // the pane's sync before it shows) or the window: read each time it is shown, it laid out the page Back had just
+        // put in, 8-15 ms of Back to Home on the Kitchen tablet, 2026-12-05)
+        var band = o.place.kind === 'band', wk = this.style.cssText + '|' + JSON.stringify(o.place) + '|' + window.innerWidth + 'x' + window.innerHeight;
+        var kept = this._wh && this._wh.k === wk ? this._wh : null;
+        var W = kept ? kept.w : this.clientWidth || (band ? window.innerWidth : o.place.w) || DRAWN_W;
+        var H = kept ? kept.h : this.clientHeight || (band ? o.place.h : window.innerHeight) || 800;
+        if (!kept && this.clientWidth && this.clientHeight) this._wh = { k: wk, w: W, h: H };
         // drawn at 400 wide and scaled whole (a band at its own height, scaled the same)
         var z = band ? Math.max(0.85, Math.min(1.1, H / BAND_H)) : Math.max(0.85, Math.min(1.3, W / DRAWN_W));
         this._pin.style.width = (W / z).toFixed(1) + 'px';
@@ -863,33 +874,66 @@
         };
         this._artBg(list, c);
         this._tone();
-        var sig = JSON.stringify([list, W, H, o.side, band, o.doorbell, HEAD_ON]) + '|' + this._dataSig(c);
+        var shape = JSON.stringify([list, W, H, o.side, band, o.doorbell, HEAD_ON]) + '|' + FONTS.n, data = this._dataSig(c);
+        var sig = shape + '|' + data;
         if (!again && sig === this._sig) {
           if (this._parked) { this._parked = false; this._fill(); this._cams(); }
           return;
         }
+        // A FINGER ON UP NEXT (2026-12-01): the tick's drawing again of the same sections (a song's progress moves every
+        // 15 s) waits while the list moves -- drawn again under it, its box was thrown away mid-fling -- until it is still
+        if (!again && !this._parked && this._drawn === shape && Date.now() - (this._qAt || 0) < QUEUE_QUIET_MS) {
+          var me = this;
+          if (!this._qT) this._qT = setTimeout(function () { me._qT = 0; if (me.isConnected && me.hasAttribute('on')) me._draw(); }, QUEUE_QUIET_MS);
+          return;
+        }
+        // THE SAME DRAWING AGAIN IS NOT DRAWN (2026-12-01, the performance pass): every 15 s (hk-sidepane.js) and at each
+        // half minute (_dataSig's clock) the pane drew all its sections again and fitted them -- a few layouts of the whole
+        // pane, about 130 ms at 4x CPU on the busy fixture, at rest, in a task a touch could land on. When nothing but the
+        // time has moved -- the same sections at the same size, the same states, the same fonts -- and every drawing the last
+        // fit tried comes out the same again, the fit would end where it did: what is on the screen is kept as it is.
+        var rest = data.slice(data.indexOf(','));
+        if (!again && !this._parked && this._tried && this._drawn === shape && this._rest === rest &&
+            this._tried.every(function (d) { return render(d.sizes, d.n) === d.html; })) {
+          this._sig = sig;
+          this._queue(c);
+          return;
+        }
         this._sig = sig;
         this._parked = false;
+        var tried = this._tried = [];
+        this._drawn = shape; this._rest = rest;
         // (each draw tried once: the fit asks again for the one it has just tried, and its answer is most often the
         // last draw -- everything fits -- drawn and laid out three times as the pane came back on Home, 2026-11-14)
-        var drawn = null, wasOver = false, keyOf = function (sizes, n) { return sizes.slice(0, n).join(',') + '|' + n; };
-        var over = function (sizes, n) {
-          var k = keyOf(sizes, n);
-          if (k === drawn) return wasOver;
-          drawn = k;
-          self._secs.innerHTML = render(sizes, n);
+        // (...nor any draw it has measured already in this fit: it asks again for one it stepped past, and a draw is drawn and
+        // laid out the same each time -- five layouts for three draws on the Kitchen tablet, 2026-12-01; and each draw once in
+        // `tried`, which the next look renders again to see if anything changed)
+        var drawn = null, seen = {}, keyOf = function (sizes, n) { return sizes.slice(0, n).join(',') + '|' + n; };
+        var put = function (html) {
+          self._secs.innerHTML = html;
+          self._stillsIn();
           self._fill();
           self._floors();
-          wasOver = band ? self._secs.scrollWidth > self._secs.clientWidth + 1 || self._tallest() > self._secs.clientHeight + 1
-                         : self._secs.scrollHeight > self._secs.clientHeight + 1;
-          return wasOver;
+        };
+        var over = function (sizes, n) {
+          var k = keyOf(sizes, n);
+          if (Object.prototype.hasOwnProperty.call(seen, k)) return seen[k].over;
+          drawn = k;
+          var html = render(sizes, n);
+          var d = seen[k] = { sizes: sizes.slice(), n: n, html: html, over: false };
+          tried.push(d);
+          put(html);
+          d.over = band ? self._secs.scrollWidth > self._secs.clientWidth + 1 || self._tallest() > self._secs.clientHeight + 1
+                        : self._secs.scrollHeight > self._secs.clientHeight + 1;
+          return d.over;
         };
         var got = fit(list, over);
         // (the last measured draw may be a step past the answer: draw the answer)
-        if (drawn !== keyOf(got.sizes, got.n)) {
-          this._secs.innerHTML = render(got.sizes, got.n);
-          this._fill();
-          this._floors();
+        var answer = keyOf(got.sizes, got.n);
+        if (drawn !== answer) {
+          var was = seen[answer];
+          if (!was) tried.push(was = { sizes: got.sizes.slice(), n: got.n, html: render(got.sizes, got.n) });
+          put(was.html);
         }
         this._cuts();
         this._cams();
@@ -902,12 +946,9 @@
       // never makes another section shrink or disappear; its rows open the full queue.
       _queue(c) {
         var old = this._secs.querySelector('.npqueue');
-        // (drawn again with the pane: where the list was scrolled to stays, for the same song)
-        var oldQs = old && old.querySelector('.qs'), kept = oldQs && this._npQueue && this._npQueue.sig === this._npQueue.drawn ? oldQs.scrollTop : 0;
-        if (old && old.parentNode) old.parentNode.removeChild(old);
         var sec = this._secs.querySelector('[data-k="now_playing"][data-size="more"]');
         var m = musicOf(c), self = this;
-        if (!sec || !m || this.getAttribute('side') === 'band' || !c || !c.callWS) return;
+        if (!sec || !m || this.getAttribute('side') === 'band' || !c || !c.callWS) { if (old && old.parentNode) old.parentNode.removeChild(old); return; }
         var sig = JSON.stringify([m.key, m.title, m.artist, attr(states(c)[m.key], 'media_content_id')]);
         var q = this._npQueue;
         if (!q || q.sig !== sig || (!q.busy && Date.now() - q.at > 30000)) {
@@ -918,15 +959,22 @@
             if (self.isConnected && self.hasAttribute('on')) self._queue(clientNow());
           }, function () { if (self._npQueue === q) { q.busy = false; q.items = []; } });
         }
+        // THE SAME BOX AGAIN IS KEPT (2026-12-01): the pane's tick that keeps its drawing (every 15 s, each half minute)
+        // threw it away and drew its rows again -- a layout at rest, and a finger's fling on the list stopped dead. Kept
+        // while it is still in its section (a pane drawn again has dropped it) with the same songs at the same size.
+        var secs = this._secs, drawn = sig + '|' + secs.clientWidth + 'x' + secs.clientHeight + '|' + q.items.map(function (it) {
+          return it.id + '|' + it.title + '|' + (it.artist || '') + '|' + (it.image || ''); }).join('/');
+        if (old && old.parentNode === sec && old.__hkDrawn === drawn && q.items.length) return;
+        if (old && old.parentNode) old.parentNode.removeChild(old);
         if (!q.items.length) return;
-        var used = 0, secs = this._secs;
+        var used = 0;
         Array.prototype.forEach.call(secs.children, function (n) { if (!n.classList.contains('gap')) used += n.offsetHeight; });
         used += Math.max(0, secs.children.length - 1) * (parseFloat(getComputedStyle(secs).rowGap) || 0);
         // The room the sections leave, less the section's own grid gap: the box is that tall and its rows scroll;
         // where the heading and one row do not fit, none.
         var room = secs.clientHeight - used - (parseFloat(getComputedStyle(sec).rowGap) || 0) - 12 - 2;
         if (room < 16 + 28 + 6 + 56) return;
-        var el = document.createElement('div'); el.className = 'npqueue';
+        var el = document.createElement('div'); el.className = 'npqueue'; el.__hkDrawn = drawn;
         el.style.height = Math.min(room, 16 + 28 + 6 + 62 * q.items.length) + 'px';
         el.innerHTML = '<button class="qh" type="button" data-act="queue">Up Next<span>View Queue</span></button><div class="qs">' +
           q.items.map(function (it, i) {
@@ -939,9 +987,12 @@
           }).join('') + '</div>';
         sec.appendChild(el);
         var qs = el.querySelector('.qs'), fade = function () { qs.toggleAttribute('more', qs.scrollHeight - qs.scrollTop - qs.clientHeight > 2); };
-        qs.addEventListener('scroll', fade, { passive: true });
-        q.drawn = sig;
-        if (kept) qs.scrollTop = kept;
+        // (where the list was scrolled to stays, for the same song, when the pane is drawn again -- every 15 s while a song
+        // plays. It was read from the box, which the pane's drawing had already thrown away: back at the top, 2026-12-01)
+        qs.addEventListener('scroll', function () { fade(); if (qs.scrollTop !== self._qTop) self._qAt = Date.now(); self._qTop = qs.scrollTop; }, { passive: true });
+        var top = this._qSig === sig ? this._qTop || 0 : 0;
+        this._qSig = sig; this._qTop = top;
+        if (top) qs.scrollTop = top;
         fade();
       }
       // THE ALBUM ART BEHIND THE WHOLE PANE (2026-10-30, the owner: "if something
@@ -1144,6 +1195,14 @@
       // rotates its token), `_hk` a counter, and the tier's size. A new one is loaded off screen and put in only once
       // it has a picture (naturalWidth), at most every ten seconds; one that failed is not asked for again with the
       // same address for a minute. A draw shows the last good one at once.
+      // each camera's still where its drawing has a place for one: the last good address (_cams refreshes it in place)
+      _stillsIn() {
+        var self = this;
+        Array.prototype.forEach.call(this._secs.querySelectorAll('.cam2[data-k="camera"] img[data-still]'), function (el) {
+          var s = self._stills[el.parentNode.getAttribute('data-cam')];
+          if (s && s.url && el.getAttribute('src') !== s.url) el.setAttribute('src', s.url);
+        });
+      }
       _cams() {
         var self = this, c = clientNow(), nodes = this._secs ? this._secs.querySelectorAll('.cam2[data-k="camera"]') : [];
         var ids = {};
@@ -1331,6 +1390,7 @@
         this._wx = {};
         this._park();
         this._sig = null;
+        this._tried = null;
       }
     }
 

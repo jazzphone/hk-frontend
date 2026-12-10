@@ -212,12 +212,25 @@
     // pane reads, so the registry names them, and reading one by name asks for
     // it (web/home.js keep). Listed from the states alone, the weather went
     // "No weather" on such a page (2026-10-30).
+    // ONE WALK A SNAPSHOT (2026-12-01, the performance pass): the pane asks for a domain's ids a dozen times a draw, and
+    // the fit draws several times -- each a walk of every state and every registry entity (6,400 on a real house: about
+    // 460 ms of the busy fixture's start at 4x CPU). A snapshot's states and its registry are new objects whenever
+    // anything in them changes (mantel-host.js _publish; Home Assistant's own snapshot the same), never changed in place, so
+    // what a walk found is kept with the two objects it walked, and the answer is the same as walking again.
+    var DOMAIN_MEMO = typeof WeakMap === 'function' ? new WeakMap() : null;
     function domainIds(c, dom) {
+      var st = states(c), ents = (c && c.entities) || null, m = DOMAIN_MEMO && DOMAIN_MEMO.get(st);
+      if (m && m.ents === ents && m.ids[dom]) return m.ids[dom].slice();
       var seen = {}, out = [];
-      [states(c), (c && c.entities) || {}].forEach(function (o) {
+      [st, ents || {}].forEach(function (o) {
         Object.keys(o).forEach(function (k) { if (k.indexOf(dom + '.') === 0 && !seen[k]) { seen[k] = 1; out.push(k); } });
       });
-      return out.sort();
+      out.sort();
+      if (DOMAIN_MEMO && st && typeof st === 'object') {
+        if (!m || m.ents !== ents) DOMAIN_MEMO.set(st, m = { ents: ents, ids: {} });
+        m.ids[dom] = out.slice();
+      }
+      return out;
     }
     function kinds(k) { var x = setting('kinds', {}) || {}; return Array.isArray(x[k]) ? x[k] : []; }
 
@@ -234,11 +247,13 @@
     }
     // (paused or stopped, the screen's music is still the one last seen,
     // while Hide After a Pause holds it)
-    var musicKey = null, musicAt = 0;
+    var musicKey = null, musicMembers = null, musicAt = 0;
     function graceMs() { var Mn = C() && C().menu; return (Mn && Mn.npGrace ? Mn.npGrace() : 30) * 1000; }
     function musicOf(c) {
       var ctx = musicNow(c);
-      if (!ctx && musicKey && Date.now() - musicAt < graceMs() && states(c)[musicKey]) ctx = { key: musicKey };
+      // (...with its group: the key alone made a volume let go in that moment set one room of the group -- the [0.3, 0.83]
+      // of media_card_check under load, 2026-12-01)
+      if (!ctx && musicKey && Date.now() - musicAt < graceMs() && states(c)[musicKey]) ctx = { key: musicKey, members: musicMembers };
       if (!ctx) return null;
       var all = states(c), st = all[ctx.key] || {}, a = st.attributes || {};
       var pic = a.entity_picture_local || a.entity_picture || '';
@@ -273,15 +288,25 @@
     // ...held a grace after it stops (All Screens -> Now Playing -> Hide After a Pause)
     function musicHas(c) {
       var m = musicOf(c);
-      if (m && m.playing) { musicKey = m.key; musicAt = Date.now(); return true; }
+      if (m && m.playing) { musicKey = m.key; musicMembers = m.members; musicAt = Date.now(); return true; }
       return !!m && Date.now() - musicAt < graceMs();
     }
+    // (when the grace a stopped song is held for ends: the pane's tick looks again then -- hk-sidepane.js due)
+    function graceEnd() { return musicAt ? musicAt + graceMs() : 0; }
+    var QUICK_MEMO = typeof WeakMap === 'function' ? new WeakMap() : null;
     function timersOf(c) {
       var all = states(c), list = attr(all['sensor.running_quick_timers'], 'running');
       var out = (Array.isArray(list) ? list : []).filter(function (r) { return r && (r.finishes_at || r.remaining); });
       // (a paused quick timer, which the sensor lists no longer: there to resume, as on the Timers block)
-      Object.keys(all).sort().forEach(function (id) {
-        if (/^timer\.quick_/.test(id) && all[id].state === 'paused' && !out.some(function (r) { return r.entity_id === id; })) {
+      // (the quick timers picked out before they are sorted, not the whole house sorted each second, and once a snapshot:
+      // the same ids in the same order)
+      var quick = QUICK_MEMO && all && typeof all === 'object' ? QUICK_MEMO.get(all) : null;
+      if (!quick) {
+        quick = Object.keys(all).filter(function (id) { return /^timer\.quick_/.test(id); }).sort();
+        if (QUICK_MEMO && all && typeof all === 'object') QUICK_MEMO.set(all, quick);
+      }
+      quick.forEach(function (id) {
+        if (all[id].state === 'paused' && !out.some(function (r) { return r.entity_id === id; })) {
           out.push({ entity_id: id, name: attr(all[id], 'friendly_name'), remaining: attr(all[id], 'remaining') });
         }
       });
@@ -521,7 +546,7 @@
     K.LOST = LOST; K.MAX = MAX; K.met = met; K.musicNow = musicNow; K.musicOf = musicOf; K.musicLast = musicLast; K.nameOf = nameOf;
     K.NOTES = NOTES; K.notesOf = notesOf; K.nowTemp = nowTemp; K.num = num; K.openOf = openOf; K.ORDER = ORDER;
     K.pic = pic; K.place = place; K.saverList = saverList; K.setting = setting; K.shieldOf = shieldOf;
-    K.shown = shown; K.swapped = swapped; K.tvSet = tvSet; K.SIZES = SIZES; K.states = states; K.statusOf = statusOf; K.timersOf = timersOf; K.TODO = TODO;
+    K.graceEnd = graceEnd; K.shown = shown; K.swapped = swapped; K.tvSet = tvSet; K.SIZES = SIZES; K.states = states; K.statusOf = statusOf; K.timersOf = timersOf; K.TODO = TODO;
     K.todoAdd = todoAdd; K.todoCheck = todoCheck; K.todoOf = todoOf; K.wants = wants; K.WIDTHS = WIDTHS;
     K.wxGlyph = wxGlyph; K.wxIcon = wxIcon;
   };

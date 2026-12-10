@@ -122,6 +122,17 @@ ok('only what is inside the track counts', P.claims([tile, track, outer], 300, t
 var part = node({ 'data-pager-part': '' }, { touchAction: 'pan-y' });
 ok('the pager\'s own pan-y parts (a page, the dots) are no control', P.claims([label, tile, part, track], 300, track) &&
    !P.claims([label, dial, part, track], 300, track));
+// (2026-12-01, the owner: "don't really allow you to swipe anywhere on the card" -- House Status's rows and the Music
+// block's covers scroll up and down with pan-y, and a sideways drag on them went nowhere)
+var list = node(null, { touchAction: 'pan-y', overflowY: 'auto' }), list2 = node(null, { touchAction: 'pan-y', overflowY: 'scroll' });
+var row = node({ 'data-notap': '' }, null, 'button');
+ok('a drag on a list that scrolls up and down (pan-y, its own scroll) is the pager\'s',
+   P.claims([row, list, page, track], 300, track) && P.claims([label, list2, page, track], 300, track));
+ok('...but a slider inside that list is still the slider\'s', !P.claims([range, list, page, track], 300, track) &&
+   !P.claims([own, list, page, track], 300, track) && !P.claims([label, dial, list, page, track], 300, track));
+ok('touch-action none is a control wherever it is', !P.claims([label, node(null, { touchAction: 'none', overflowY: 'auto' }), track], 300, track));
+ok('a button, a key (manipulation) or a picture is no control', P.claims([node(null, { touchAction: 'manipulation' }, 'button'), page, track], 300, track) &&
+   P.claims([node(null, null, 'img'), page, track], 300, track));
 
 // ---- the element
 print('\n=== a cameras block that follows ===');
@@ -227,7 +238,7 @@ var View = customElements.get('hk-home-grid-view'), gv = new View();
 gv.setConfig({ grid: { cols: 6, rows: 4 }, cards: [] });
 var css = gv._sr.children[0].textContent;
 ok('the grid is the window less the tab bar\'s room (--hk-bar-room, else --hk-tabbar-h), a Side Pane band\'s (at the foot or the top) and Edit mode\'s bar\'s (and an Apple HomeView\'s top room)',
-   css.indexOf('--g-pb:var(--hk-home-pane-b,var(--hk-pane-b,0px));--g-pt:var(--hk-home-pane-t,var(--hk-pane-t,0px))') >= 0 &&
+   css.indexOf('--g-pb:var(--hk-home-pane-b,0px);--g-pt:var(--hk-home-pane-t,0px)') >= 0 &&
    css.indexOf('--g-room:calc(var(--hk-bar-room,var(--hk-tabbar-h,0px)) + var(--g-pb) + var(--g-pt) + var(--hk-edit-room,0px))') >= 0 &&
      css.indexOf('height:calc(100dvh - var(--g-room) - var(--hk-view-top,0px))') >= 0 &&
    css.indexOf('height:100dvh') < 0);

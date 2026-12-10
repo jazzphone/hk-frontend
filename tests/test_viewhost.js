@@ -154,6 +154,16 @@ ok('the view host is defined: create, the card factory, conditions', !!V && type
 var h1 = house({ 'light.a': { entity_id: 'light.a', state: 'off', attributes: {} } });
 var c1 = window.hkHostClient.from(h1);
 
+// DRAWN ONCE, WITH ITS STATES (2026-12-05): a card that leaves its drawing to the feed (HkBase: __hkFedNext at
+// setConfig, __hkUndrawn till it is drawn) draws once, when it is fed; one the feed doesn't draw is drawn after it
+class UCard extends HTMLElement {
+  setConfig(c) { this.config = c; this.draws = this.draws || []; if (this.__hkFedNext && !c.selfish) this.__hkUndrawn = true; else this._render(); }
+  _onClient(c) { this.got = c; if (this.config.mute) return; this.__hkUndrawn = false; this._render(); }
+  _render() { this.draws.push(this.got ? 'states' : 'bare'); }
+}
+window.hkHostClient.entry(UCard);
+customElements.define('u-card', UCard);
+
 // ------------------------------------------------------------------ the card factory
 log = [];
 var card = V.createCardElement({ type: 'custom:t-card', name: 'A' }, c1);
@@ -383,6 +393,20 @@ settle().then(function () {
   return window.loadCardHelpers().then(function (helpers) {
     var el = helpers.createCardElement({ type: 'custom:t-card', n: 'helper' });
     ok('...a custom card made by it, configured', el instanceof TCard && el.config.n === 'helper');
+    // (with a client: a card that draws once is fed at once; any other is left for its container to feed once in place)
+    log = [];
+    var t = helpers.createCardElement({ type: 'custom:t-card', n: 'placed' }, c1), u = helpers.createCardElement({ type: 'custom:u-card' }, c1);
+    ok('...a card that draws once: fed by it and drawn once; any other: configured, fed by its container', u.draws.join() === 'states' &&
+       u.got === c1 && log.join() === 't-card:setConfig' && t.got === undefined, [u.draws, log]);
+  });
+}).then(function () {
+  var once = V.createCardElement({ type: 'custom:u-card' }, c1), bare = V.createCardElement({ type: 'custom:u-card' });
+  var mute = V.createCardElement({ type: 'custom:u-card', mute: true }, c1), own = V.createCardElement({ type: 'custom:u-card', selfish: true }, c1);
+  ok('a card made with its client draws once, with its states; made bare, at setConfig', once.draws.join() === 'states' && bare.draws.join() === 'bare',
+     [once.draws, bare.draws]);
+  ok('...one the feed did not draw is drawn after it; one that draws at setConfig as before', mute.draws.join() === 'states' && !mute.__hkUndrawn &&
+     own.draws.join() === 'bare,states', [mute.draws, own.draws]);
+  return window.loadCardHelpers().then(function () {
   });
 }).then(function () {
   // PAGES VISITED LONG AGO ARE LET GO (2026-10-29): Home and the last four pages are kept, the rest made again
@@ -424,7 +448,40 @@ settle().then(function () {
       return vh.show('p6');
     }).then(function (p6) {
       ok('...p6 comes back as the same element', p6 === els.p6);
+      // PARKED (2026-12-04, hk-pageswipe.js stow): a page two away from the one shown, kept in the slot as a held page is
+      // -- never let go by the pages shown after it -- but not fed until it is held again (peek's `fresh` then)
+      return vh.warm('p1');
+    }).then(function (p) {
+      var el = p.el;
+      slot.appendChild(el);
+      ok('hold(el, \'park\'): kept as a held page is', vh.hold(el, 'park') === true && el.hasAttribute('data-hk-offstage'));
+      return visit('p2').then(function () { return visit('p3'); }).then(function () { return visit('p4'); }).then(function () { return visit('p5'); })
+        .then(function () { return visit('p7'); }).then(function () {
+          ok('...never let go by the pages shown after it', vh.cached().indexOf('p1') >= 0 && el.parentNode === slot, vh.cached());
+          var newer = window.hkHostClient.from(house({ 'light.a': { entity_id: 'light.a', state: 'off', attributes: {} } }));
+          vh.setClient(newer);
+          var again = vh.peek('p1', true);
+          ok('...and given the newest as it comes back beside the page (peek fresh)', again && again.el === el && el.cards[0].got === newer);
+          ok('held again, it is a neighbor as before; let go, it leaves', vh.hold(el, true) === true && vh.hold(el, false) === true && el.parentNode !== slot);
+        });
     });
+}).then(function () {
+  // A PAGE MADE READY BESIDE ANOTHER IS KEPT (2026-12-05): held as a swipe's neighbor and let go when no longer beside the
+  // page shown, it is kept as a page seen -- the least recent -- while there is room, not made again at the next visit
+  var nb = { views: ['home', 'a', 'b', 'c'].map(function (p) { return { path: p, type: 'custom:t-view', cards: [{ type: 'custom:t-card', n: p }] }; }) };
+  var c = document.body.appendChild(document.createElement('hk-view-container'));
+  var h = V.create({ container: c, config: nb, client: c1, base: '/dashboard-test' });
+  return h.show('home').then(function () { return h.warm('b'); }).then(function (b) {
+    var el = b.el;
+    h.hold(el, true);
+    return h.show('a').then(function () {
+      h.hold(el, false);
+      return h.show('home');
+    }).then(function () {
+      ok('a neighbor let go is kept as a page seen while there is room', h.cached().slice().sort().join() === 'a,b,home', h.cached());
+      return h.show('b');
+    }).then(function (again) { ok('...and shown, it is the same element', again === el); });
+  });
 }).then(function () {
   // OPENS ON (the Pages screen marked `opens`, hk-strategy-energy.js pagesScreen): a screen opened on Home lands there, its
   // address replaced; one opened on another page stays on it

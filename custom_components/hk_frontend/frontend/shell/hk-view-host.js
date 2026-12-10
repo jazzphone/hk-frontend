@@ -122,6 +122,13 @@
   var PIC_RETRY_MS = [5000, 15000, 30000, 60000, 120000];
   var PIC_TRIES = 6;                             // WebRTC attempts before the tile stays on its still
   var PIC_REFUSED = /^(forbidden|not_allowed|unauthorized|step_up_required)$/;
+  // ON THE SCREEN ONLY (2026-12-01, the Kitchen tablet): a page beside the one shown stays attached, off the stage, so a
+  // live tile there made its connection as it connected -- the Cameras page beside Music played nine streams nobody saw,
+  // a whole core of the tablet's processor. A live tile asks for its stream once its observer says it is on the screen,
+  // and lets it go when it has been off the screen this long (a swipe that peeks and comes back keeps it).
+  var PIC_AWAY_MS = 3000;
+  // a 1 x 1 see-through GIF, a <video>'s poster: the picture under it shows until the stream's first frame
+  var BLANK_POSTER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
   var picBust = 0;
 
   // HA's aspect ratio forms: "16x9", "16:9", "1.78" (width over 1), "56.25%" (height in % of width).
@@ -145,6 +152,42 @@
   }
 
   function later(fn, ms) { return (global.setTimeout || setTimeout)(fn, ms); }
+
+  // LIVE STREAMS IN TURN ON ANDROID (the Kitchen Tablet, 2026-12-02): its video decoder service (Rockchip's codec2)
+  // crashes destroying a decoder while another is half made -- a page's nine live tiles starting together, or closing
+  // three seconds after the page is left, as another page's start -- and the app's GPU goes with it
+  // (VK_ERROR_DEVICE_LOST, the app restarted). On Android each live connection is made, and each closed, in its turn:
+  // a start's turn ends when its video plays (its decoder made; LIVE_TURN_MAX_MS at most), a close's at once, and the next waits
+  // LIVE_GAP_MS. Elsewhere (no gap) at once, as before. A host may set `hkHostLiveGap` (ms; 0: at once).
+  var LIVE_GAP_MS = 300, LIVE_TURN_MAX_MS = 3000;
+  var liveQ = [], liveBusy = false, liveLast = -1e12;
+  function liveGap() {
+    if (typeof global.hkHostLiveGap === 'number') return global.hkHostLiveGap;
+    var ua = (global.navigator && global.navigator.userAgent) || '';
+    return /Android/.test(ua) ? LIVE_GAP_MS : 0;
+  }
+  function liveTurn(fn) {
+    if (!liveGap()) { fn(function () {}); return; }
+    liveQ.push(fn);
+    livePump();
+  }
+  function livePump() {
+    if (liveBusy || !liveQ.length) return;
+    liveBusy = true;
+    later(function () {
+      var fn = liveQ.shift(), finished = false, guard = null;
+      var done = function () {
+        if (finished) return;
+        finished = true;
+        if (guard !== null) (global.clearTimeout || clearTimeout)(guard);
+        liveBusy = false;
+        liveLast = Date.now();
+        livePump();
+      };
+      guard = later(done, LIVE_TURN_MAX_MS);
+      try { fn(done); } catch (e) { done(); }
+    }, Math.max(0, liveLast + liveGap() - Date.now()));
+  }
   function noop() { /* a late or refused answer */ }
 
   // ICE gathering finished (a camera that wants every candidate in the offer), or 5 s on.
@@ -179,21 +222,37 @@
   // `client` (optional): fed after setConfig. The view host makes a view's
   // cards with it, and hkCards.createCard makes a container's children with
   // it when the host has no Lovelace.
-  function createCardElement(cfg, client) {
+  // DRAWN ONCE, WITH ITS STATES (2026-12-05, the Kitchen tablet: every card of a page or a sheet drew itself at
+  // setConfig with no states, and again a moment later when it was fed -- the Home sheet's tiles twice, ~200 ms of
+  // the tap that opened it). A card made with a client is told it will be fed at once (`__hkFedNext`: HkBase's
+  // setConfig leaves its drawing to the feed); one the feed did not draw after all is drawn here.
+  // `placeFirst` (Lovelace's card helpers: a container that puts the card in its place and feeds it then): only a card
+  // that leaves its drawing to the feed is fed here; any other is fed by its container once in place, as before -- the
+  // scenes row picks its scenes by where it is, and fed before it was anywhere it kept the wrong ones.
+  function configureFed(el, cfg, client, placeFirst) {
+    var A = client && adapter();
+    if (A && A.bridge) el.__hkFedNext = true;
+    var ok = configure(el, cfg);
+    el.__hkFedNext = false;
+    if (!ok) return false;
+    if (placeFirst && !el.__hkUndrawn) return true;
+    feed(el, client);
+    if (el.__hkUndrawn) { el.__hkUndrawn = false; el._render(); }
+    return true;
+  }
+  function createCardElement(cfg, client, placeFirst) {
     define();
     var t = typeOf(cfg), el;
     if (BUILT_IN[t]) {
       el = doc().createElement(BUILT_IN[t]);
-      if (!configure(el, cfg)) return placeholder(cfg, 'error');
-      feed(el, client);
+      if (!configureFed(el, cfg, client, placeFirst)) return placeholder(cfg, 'error');
       return el;
     }
     if (t.indexOf('custom:') !== 0) return placeholder(cfg, 'type');
     var tag = t.slice(7);
     el = doc().createElement(tag);
     if (typeof el.setConfig === 'function') {
-      if (!configure(el, cfg)) return placeholder(cfg, 'error');
-      feed(el, client);
+      if (!configureFed(el, cfg, client, placeFirst)) return placeholder(cfg, 'error');
       return el;
     }
     // ITS CODE HAS NOT ARRIVED YET: configured and fed once it is defined, as
@@ -724,6 +783,9 @@
         this._video = null;
         if (this._live()) {
           var v = this._video = doc().createElement('video');
+          // (a see-through poster: with no picture yet, Android's WebView paints its own gray play button over the still --
+          // seen on the Kitchen tablet once a tile's stream waited for the screen, 2026-12-01)
+          v.setAttribute('poster', BLANK_POSTER);
           v.muted = true; v.defaultMuted = true; v.autoplay = true; v.playsInline = true;
           v.setAttribute('muted', ''); v.setAttribute('autoplay', ''); v.setAttribute('playsinline', '');
           box.appendChild(v);
@@ -792,6 +854,7 @@
       _go() {
         var self = this, w = win();
         this._visible = true;
+        this._seen = false;                      // (live: not before the observer's first word, ON THE SCREEN ONLY)
         var IO = global.IntersectionObserver;
         if (typeof IO === 'function' && !this._io) {
           try {
@@ -799,7 +862,9 @@
               var e = entries[entries.length - 1];
               var was = self._visible;
               self._visible = !!(e && e.isIntersecting);
+              self._seen = true;
               if (self._visible && !was) self._tick();
+              self._onScreen();
             });
             this._io.observe(this);
           } catch (e) { this._io = null; }
@@ -818,6 +883,7 @@
       _halt() {
         clearInterval(this._timer); this._timer = null;
         clearTimeout(this._retryT); this._retryT = null;
+        clearTimeout(this._awayT); this._awayT = null;
         if (this._io) { try { this._io.disconnect(); } catch (e) { /* gone */ } this._io = null; }
         if (this._onVis) {
           var d = win().document;
@@ -825,6 +891,19 @@
           this._onVis = null;
         }
         this._teardown();
+      }
+
+      // live, ON THE SCREEN ONLY: where there is an observer, its word; where there is none, always
+      _mayLive() { return !this._io || (this._seen && this._visible); }
+      _onScreen() {
+        if (!this._live()) return;
+        var self = this;
+        if (this._mayLive()) {
+          if (this._awayT) { clearTimeout(this._awayT); this._awayT = null; }
+          if (!this._pc && !this._retryT) this._startLive();
+        } else if (this._pc && !this._awayT) {
+          this._awayT = later(function () { self._awayT = null; if (!self._mayLive()) self._teardown(); }, PIC_AWAY_MS);
+        }
       }
 
       // the video has a picture: it covers the still, which then waits
@@ -872,12 +951,27 @@
 
       // ------------------------------------------------ live: WebRTC through the client
       _startLive() {
-        if (this._pc || this._retryT || this._gaveUp || !this.isConnected || !this._video) return;
+        if (this._pc || this._retryT || this._gaveUp || !this.isConnected || !this._video || !this._mayLive()) return;
         var cl = this.client, port = cl && cl.subscriptions, entity = this._camera(), RTC = global.RTCPeerConnection;
         if (!cl || typeof cl.callWS !== 'function' || !port || typeof RTC !== 'function' || !entity) return;   // the still only
         var self = this, gen = this._gen = (this._gen || 0) + 1;
         var alive = function () { return self._gen === gen && self.isConnected; };
         this._pc = 'pending';
+        liveTurn(function (done) {
+          // (in its turn: let go meanwhile, or off the screen now -- the turn passes, and a later look starts again)
+          if (!alive() || self._pc !== 'pending') { done(); return; }
+          if (!self._mayLive()) { self._pc = null; done(); return; }
+          self._liveDone = done;
+          self._connect(cl, port, entity, RTC, gen, alive);
+        });
+      }
+      _turnOver() {
+        var d = this._liveDone;
+        this._liveDone = null;
+        if (d) d();
+      }
+      _connect(cl, port, entity, RTC, gen, alive) {
+        var self = this;
         cl.callWS({ type: 'camera/webrtc/get_client_config', entity_id: entity }).then(function (cfg) {
           if (!alive()) return;
           cfg = cfg || {};
@@ -891,7 +985,11 @@
             var s = stream || (e.streams && e.streams[0]);
             if (stream) stream.addTrack(e.track);
             var v = self._video;
-            if (v && s && v.srcObject !== s) v.srcObject = s;
+            if (v && s && v.srcObject !== s) {
+              v.srcObject = s;
+              // its decoder made: the next tile's turn
+              if (v.addEventListener) v.addEventListener('playing', function first() { v.removeEventListener('playing', first); self._turnOver(); });
+            }
             var p = v && v.play ? v.play() : null;
             if (p && p.catch) p.catch(noop);
           };
@@ -961,13 +1059,14 @@
       }
       _teardown() {
         this._gen = (this._gen || 0) + 1;
+        this._turnOver();
         if (this._unsub) {
           try { var r = this._unsub(); if (r && r.catch) r.catch(noop); } catch (e) { /* socket gone */ }
         }
         this._unsub = null;
         var pc = this._pc;
         this._pc = null;
-        if (pc && pc.close) { try { pc.close(); } catch (e) { /* closed */ } }
+        if (pc && pc.close) liveTurn(function (done) { try { pc.close(); } catch (e) { /* closed */ } done(); });
         var v = this._video;
         if (v) {
           try { if (v.pause) v.pause(); } catch (e) { /* not playing */ }
@@ -1437,10 +1536,18 @@
       heldT = 0;
       if (!held.length) return;
       if (heldBusy) { feedHeldSoon(); return; }
-      held.forEach(function (entry) { if (entry !== cur && entry.fed !== client) feedEntry(entry, client); });
+      // (ONE A TASK: both neighbors in one were a long frame, 82 ms on the Kitchen tablet as a page came back, 2026-12-05;
+      // the next in the next idle moment)
+      var due = held.filter(function (entry) { return entry !== cur && !entry.parked && entry.fed !== client; });
+      if (!due.length) return;
+      feedEntry(due[0], client);
+      if (due.length > 1) {
+        if (typeof global.requestIdleCallback === 'function') global.requestIdleCallback(feedHeld, { timeout: 1000 });
+        else later(feedHeld, 0);
+      }
     }
     function feedHeldSoon() {
-      if (heldT || !held.length) return;
+      if (heldT || !held.some(function (entry) { return !entry.parked; })) return;
       heldT = later(function () {
         if (typeof global.requestIdleCallback === 'function') global.requestIdleCallback(feedHeld, { timeout: 1000 });
         else feedHeld();
@@ -1486,6 +1593,9 @@
     // HELD IN THE SLOT beside the view shown (on), or let go (off): kept through a show() and letGo(), off the page's
     // business while it waits (OFFSTAGE: says nothing to the sky, the bar or the Side Pane), told it is on stage as it
     // is shown. A view let go that isn't the one shown leaves the slot (`stay`: it is about to be shown).
+    // ...OR PARKED ('park', 2026-12-04): kept in the slot as a held view is, but not fed -- a page two away from the one
+    // shown, which a swipe can't reach before it is held again (fed then: peek's `fresh`). Taken out of the document,
+    // every card of it was attached again when it came back beside the page: 40-55 ms on the Kitchen tablet.
     function hold(el, on, stay) {
       var entry = null;
       Object.keys(cache).forEach(function (k) { if (cache[k].el === el) entry = cache[k]; });
@@ -1494,12 +1604,18 @@
       var at = held.indexOf(entry);
       if (on) {
         if (at < 0) held.push(entry);
+        entry.parked = on === 'park';
         offStage(el);
         feedHeldSoon();
         return true;
       }
+      entry.parked = false;
       if (at >= 0) held.splice(at, 1);
       if (!stay && entry !== cur && el.parentNode === slot) { slot.removeChild(el); onStage(el, true); }
+      // (A PAGE MADE READY BESIDE ANOTHER IS KEPT AS ONE SEEN, the least recent of them, while there is room: let go
+      // when it was no longer beside the page shown, it was made again at every visit to that page -- Climate's two
+      // neighbors, 320 ms of each tap to Climate on the Kitchen tablet, 2026-12-05, Back in between)
+      if (entry.index !== 0 && recent.indexOf(entry.index) < 0 && recent.length < KEEP_RECENT) recent.unshift(entry.index);
       return true;
     }
 
@@ -1603,7 +1719,7 @@
     // hk-frame, pop-ups, detail sheets), when the host has none: the factory.
     if (opts.helpers !== false && typeof win().loadCardHelpers !== 'function') {
       win().loadCardHelpers = function () {
-        return Promise.resolve({ createCardElement: function (cfg) { return createCardElement(cfg); } });
+        return Promise.resolve({ createCardElement: function (cfg, client) { return createCardElement(cfg, client, true); } });
       };
     }
 
@@ -1640,12 +1756,14 @@
       entries: function () {
         return Object.keys(cache).map(function (k) {
           var e = cache[k];
-          return { path: e.path, index: Number(k), el: e.el, cards: e.cards.slice(), shown: e === cur, held: held.indexOf(e) >= 0 };
+          return { path: e.path, index: Number(k), el: e.el, cards: e.cards.slice(), shown: e === cur, held: held.indexOf(e) >= 0, view: e.view };
         });
       },
       // ...and whether the page an address means is one of them (find(): a path, a view's number, '' for the first --
       // the idle return goes to `/<dashboard>/0`, which is Home whatever Home's path is)
       hasSeen: function (path) { var i = find(path); return i >= 0 && !!seen[i]; },
+      // ...and the page an address means as find() reads it: its config and its own path (null: no page of this dashboard)
+      page: function (path) { var i = find(path); return i < 0 ? null : { view: views()[i], path: pathOf(views()[i], i), index: i }; },
       shellParts: shellParts,
       onView: onView
     };

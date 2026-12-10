@@ -153,7 +153,9 @@
     // registries, the settings, the house's entities -- never on a state (a state goes to the cards in place)
     var BUILT = { key: null, regs: null, n: 0, out: null, count: 0, whole: null };
     // the sheet's cards made in the tap that opens it, and each time after (HkHomeSheet._render)
-    var FIRST = 4, FILL = 5;
+    // (the first two -- the chips and the cameras -- in the tap; the favorites, 36 tiles on the house's sheet, a frame
+    // later: in the tap they made its frame ~250 ms on the Kitchen tablet, the sheet up that much later, 2026-12-05)
+    var FIRST = 2, FILL = 5;
     // the sheet waits this long at most for the whole house before it draws from what is at hand (HkHomeSheet)
     var WHOLE_MS = 1500;
     // (what it is built from, but the states: the screen, the registries, the settings)
@@ -191,6 +193,40 @@
       BUILT.out = out;
       return out;
     }
+    // WHAT IT DREW, KEPT FROM ONE LOAD TO THE NEXT (2026-12-05, the Kitchen tablet: the first opening after each load asked
+    // for the whole house again, ~1.4 MB and ~400 ms): under the registry the server says this page holds, the settings'
+    // own digest and the build -- any of them changed, it is worked out from the whole house as before. A host that names
+    // no registry (Home Assistant's) keeps nothing.
+    function keptKey() { return 'hk-home-sheet:' + dash(); }
+    function keptPrint() {
+      var R = window.__hkRegistryDigest, HS = window.hkSettings, reg = R ? R() : null, set = HS && HS.digest;
+      var build = window.hkV ? String(window.hkV('a.js')).split('v=')[1] || '' : '';
+      return reg && set ? reg + '|' + set + '|' + build : null;
+    }
+    function keptLoad() {
+      var fp = keptPrint();
+      if (!fp) return null;
+      try { var k = JSON.parse(window.localStorage.getItem(keptKey()) || 'null'); return k && k.fp === fp && k.out ? k : null; } catch (e) { return null; }
+    }
+    function keptSave(out, reads) {
+      var fp = keptPrint();
+      if (!fp || !out) return;
+      try { var t = JSON.stringify({ fp: fp, out: out, reads: reads || [] }); if (t.length < 600000) window.localStorage.setItem(keptKey(), t); } catch (e) { /* full, or private */ }
+    }
+    // ...and what its cards read as they drew (a host that takes reads down: Mantel's __hkReads), kept with it: a scenes row
+    // picks its scenes from the house's, which no config names -- asked for by the names alone, it drew two of four
+    function readsOf(root) {
+      var seen = {};
+      (function walk(n) {
+        if (!n) return;
+        var r = n.__hkReads;
+        if (r && typeof r.forEach === 'function') r.forEach(function (id) { seen[id] = 1; });
+        var kids = n.children || [];
+        for (var i = 0; i < kids.length; i++) walk(kids[i]);
+        if (n.shadowRoot) walk(n.shadowRoot);
+      })(root);
+      return Object.keys(seen);
+    }
     function houseName(client) {
       var cfg = (client && client.config) || {};
       return cfg.location_name || 'Home';
@@ -210,6 +246,8 @@
     // filling the screen: five across keeps the grid at the edges and the header where every sheet has it). Never wider than the
     // window (hk-detail.js): an iPad upright holds three, a 1024 px window four; a phone has its own sheet, two across.
     var RS = { pill: C.TILE.w, gap: C.TILE.gridGap };
+    // the page left showing above and below the sheet on a screen held upright, to tap out of it by (hkHeightKind)
+    var TAP_OUT = 120;
     var SHEET_CSS = [
       ':host{display:block;--hk-pill:' + RS.pill + 'px;--hk-track:' + RS.pill + 'px;--hk-cell-bleed:0px;--hk-pill-end:0px}',
       // (never sideways: the camera mosaic's row bleeds 22 px past the page's edge, as it does on the page, and the sheet's edge cuts it --
@@ -231,6 +269,19 @@
     class HkHomeSheet extends HkBase {
       static get CSS() { return SHEET_CSS; }
       hkWidthKind() { return 5 * RS.pill + 4 * RS.gap + 2 * 24 + 2; }
+      // ITS HEIGHT, THE SCREEN'S (2026-12-05, the owner: "It should also probably dynamically size itself to the screen it's
+      // on ... This vertical tablet has a lot more room above and below"): as tall as the window less the margin it has at
+      // its sides (every sheet uses its space with equal margins all the way round, DESIGN.md 2026-11-07), never shorter
+      // than the one height: 680 on the 1280 x 800 wall tablet. HELD UPRIGHT, room to tap out of it (the owner: "The area
+      // around it needs to be big enough to tap out of it too"): TAP_OUT above and below, two fingers' targets, where the
+      // sides keep their 16 px and the pills across -- 1,360 px on the 900 x 1600 Kitchen tablet. A phone and a short
+      // screen keep their own sheet (hk-detail-frame.js).
+      hkHeightKind() {
+        var D = window.hkDetail, one = (D && D._ && D._.SHEET_H) || 680, W = window.innerWidth || 0, H = window.innerHeight || 0;
+        var w = Math.min(this.hkWidthKind(), W - 32), m = Math.max(16, (W - w) / 2);
+        if (H > W) m = Math.max(m, TAP_OUT);
+        return Math.max(one, Math.round(H - 2 * m));
+      }
       hkFill() { return true; }
       hkNoGear() { return true; }
       // an accessory, a camera or a count's list opened from here comes back here, to the page it was opened on
@@ -322,9 +373,15 @@
       }
       disconnectedCallback() {
         super.disconnectedCallback();
+        // (closed, drawn from the whole house this load: what its cards read is kept with the drawing for the next load)
+        if (BUILT.out && BUILT.whole && BUILT.whole === BUILT.key && this._built && this._at === 'home') {
+          var rd = readsOf(this._root);
+          if (rd.length) { BUILT.reads = rd; keptSave(BUILT.out, rd); }
+        }
         this._asked = false;              // (opened again: the whole house asked for again)
         this._wait = false;
         if (this._ro) { this._ro.disconnect(); this._ro = null; }
+        if (this._io) { this._io.disconnect(); this._io = null; }
         if (this._esc) { document.removeEventListener('keydown', this._esc); this._esc = null; }
       }
       // AS MANY PILLS ACROSS AS THE SHEET HOLDS, the column exactly that wide (the Room sheet's way)
@@ -349,9 +406,14 @@
       _askWhole() {
         var SH = window.hkShell, asked = null, self = this, c = this.client;
         var key = c ? keyOf(c) : null, had = !!key && BUILT.whole === key && BUILT.key === key && !!BUILT.out;
+        // (the last load's, while what it was worked out from is the same: drawn from at once, its states asked for)
+        var kept = !had && key ? keptLoad() : null;
+        if (kept) { BUILT.key = key; BUILT.whole = key; BUILT.out = kept.out; BUILT.count = Infinity; BUILT.reads = kept.reads || []; had = true; }
         // (the states of what it drew, read off what it drew as it stands now)
-        if (SH && typeof SH.wholeHouse === 'function') { try { asked = had ? SH.wholeHouse(idsOf(BUILT.out)) : SH.wholeHouse(); } catch (e) { asked = null; } }
-        var whole = function () { if (!had && self.client) { built(self.client); BUILT.whole = BUILT.key; } };
+        if (SH && typeof SH.wholeHouse === 'function') {
+          try { asked = had ? SH.wholeHouse(idsOf(BUILT.out).concat(BUILT.reads || [])) : SH.wholeHouse(); } catch (e) { asked = null; }
+        }
+        var whole = function () { if (!had && self.client) { built(self.client); BUILT.whole = BUILT.key; keptSave(BUILT.out); } };
         if (!asked || typeof asked.then !== 'function') { if (asked === true) whole(); return; }
         var turn = this._whole = (this._whole || 0) + 1, go = function () {
           if (self._whole !== turn || !self._wait) return;
@@ -395,20 +457,48 @@
             // time, a frame between: the sheet is up at once and fills downward. One made again meanwhile (another
             // page of it, a setting) drops what was still to come.
             var turn = this._turn = (this._turn || 0) + 1, at0 = 0;
+            if (this._io) { this._io.disconnect(); this._io = null; }
+            var end0 = document.createElement('div');            // (under the last card made: what is still to come)
+            end0.className = 'more';
             var add = function (n) {
               for (var end = Math.min(cards.length, at0 + n); at0 < end; at0++) {
                 var el = C.createCard(window.hkDetail.sheetCardConfig(self, cards[at0]), self.client || c);
-                if (el) { col.appendChild(el); self._kids.push(el); }
+                if (el) { col.insertBefore(el, end0); self._kids.push(el); }
               }
+              if (at0 >= cards.length && end0.parentNode) end0.parentNode.removeChild(end0);
             };
+            // (the column's width is the sheet's, not what is in it: worked out below and by the ResizeObserver --
+            // read again for each few cards put in, the sheet was laid out each time, 93 ms of the opening, 2026-12-05)
             var more = function () {
               if (self._turn !== turn || !self.isConnected) return;
               add(FILL);
-              self._fit();
               if (at0 < cards.length) setTimeout(more, 0);
             };
+            // ONLY WHAT IS NEAR THE SCREEN (2026-12-05, the Kitchen tablet: the whole house was 28 sections, 6,470 px of the
+            // sheet with 575 of it showing, all made as it opened -- 1.4 s of long frames). The sheet's cards are made
+            // while the mark under the last one is within a screen of the sheet's foot (its IntersectionObserver, which
+            // reads the layout the frame made, and is asked again after each step), two at a time; a scroll brings the
+            // rest. Opened back at a place further down (Back from a sheet opened here), it is filled down to there first.
+            var restore = scroll > 0 ? scroll : 0;
+            var near = typeof IntersectionObserver === 'function' && body ? new IntersectionObserver(function (es) {
+              if (self._turn !== turn || !self.isConnected) { near.disconnect(); return; }
+              var e = es[es.length - 1], rb = e.rootBounds, deep = rb ? e.boundingClientRect.top - rb.top + body.scrollTop : 0;
+              if (restore && rb && deep >= restore + rb.height) { body.scrollTop = restore; restore = 0; }
+              if (!e.isIntersecting && !restore) return;
+              add(2);
+              if (at0 >= cards.length) {
+                near.disconnect();
+                if (self._io === near) self._io = null;
+                if (restore) { body.scrollTop = restore; restore = 0; }
+                return;
+              }
+              near.unobserve(end0); near.observe(end0);       // (asked again: still near, after what was just put in?)
+            }, { root: body, rootMargin: '0px 0px 100% 0px' }) : null;
+            col.appendChild(end0);
             add(FIRST);
-            if (at0 < cards.length) setTimeout(more, 0);
+            if (at0 < cards.length) {
+              if (near) { this._io = near; near.observe(end0); } else setTimeout(more, 0);
+            }
             if (!cards.length) {
               var none = document.createElement('div');
               none.className = 'none';
@@ -416,7 +506,7 @@
               col.appendChild(none);
             }
             this._root.appendChild(col);
-            if (body && scroll != null) body.scrollTop = scroll;
+            if (body && scroll != null && !restore) body.scrollTop = scroll;
             this._fit();
             // THE PAGE MOVES IN from the right on the standard curve, and Home back from the left; Reduce Motion, a fade
             if (this._anim && col.animate) {

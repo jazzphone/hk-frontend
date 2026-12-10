@@ -248,7 +248,19 @@
     if (sun && sun.state === 'below_horizon') return 'dark';
     return automaticTheme;
   }
+  // THE LOOK, ONCE A TASK (2026-12-05, the Kitchen tablet: asked by every card as it is toned and drawn -- some three
+  // thousand times as a page is built, 15 us each, half of it reading the address). Kept until the task's microtasks
+  // run, and while what it is worked out from is the same; each caller gets its own copy, as before.
+  var lookMemo = null;
   function rendering() {
+    var m = lookMemo;
+    if (m && m.cur === cur && m.theme === automaticTheme && m.glass === glassPreview && m.motion === motionPreview) return Object.assign({}, m.a);
+    var a = lookFresh();
+    lookMemo = { cur: cur, theme: automaticTheme, glass: glassPreview, motion: motionPreview, a: Object.assign({}, a) };
+    try { queueMicrotask(function () { lookMemo = null; }); } catch (e) { lookMemo = null; }
+    return a;
+  }
+  function lookFresh() {
     var a = appearance(boardHere(), get('look', {}), automaticTheme);
     if (glassPreview) a.flat = glassPreview === 'flat';
     try {
@@ -310,6 +322,39 @@
     landSlept = now;
     landWake++;
     if (landscapeChoice() !== 'wake') return;
+    listeners.slice().forEach(function (fn) {
+      try { fn(cur); } catch (e) { console.error('[hk-settings] listener', e); }
+    });
+  }
+  // THE SCREENSAVER'S PHOTO AS THE BACKGROUND (2026-12-09, the owner: "use whatever photo the screensaver was on"; a
+  // photo address "saver", hk_core SKY_PHOTO): the photo this screen's screensaver was showing when it ended
+  // (hkSaver.photoOn()), so it fades out onto the same picture under the cards. Until it has shown one since the page
+  // loaded: the last it showed in this browser (a host album's, kept by hk-saver: a Home Assistant media address is
+  // signed for a while only), else none -- Black, as a Photo not chosen yet. A photo of the host's own albums is loaded
+  // by the address the host gives it (hkShell.photoUrl: under the page's prefix); the screensaver's already is one.
+  var SAVER_PHOTO_KEY = 'hk-saver-photo', saverPhotoWas = null;
+  function saverPhoto() {
+    var S = typeof window !== 'undefined' ? window.hkSaver : null, u = null;
+    try { u = S && typeof S.photoOn === 'function' ? S.photoOn() : null; } catch (e) { u = null; }
+    if (u) return u;
+    try { return window.localStorage.getItem(SAVER_PHOTO_KEY) || null; } catch (e) { return null; }
+  }
+  function photoAddr(a) {
+    if (a === 'saver') return saverPhoto();
+    if (!a) return null;
+    var SH = typeof window !== 'undefined' ? window.hkShell : null, u = null;
+    try { u = SH && typeof SH.photoUrl === 'function' ? SH.photoUrl(a) : null; } catch (e) { u = null; }
+    return u || a;
+  }
+  // ...drawn again as the screensaver ends -- under it, before its fade -- when a background here follows it
+  function saverWoke() {
+    var u = saverPhoto();
+    if (u === saverPhotoWas) return;
+    saverPhotoWas = u;
+    var b = boardHere(), maps = [(b && b.sky_page_photos) || {}, get('sky.page_photos', {}) || {}], uses = false;
+    if ((b && b.sky_photo) === 'saver' || get('sky.photo', null) === 'saver') uses = true;
+    maps.forEach(function (m) { Object.keys(m).forEach(function (k) { if (m[k] === 'saver') uses = true; }); });
+    if (!uses) return;
     listeners.slice().forEach(function (fn) {
       try { fn(cur); } catch (e) { console.error('[hk-settings] listener', e); }
     });
@@ -509,9 +554,17 @@
     return (v === null || v === undefined) ? fallback : v;
   }
 
+  // WHAT THE SETTINGS ARE, AS ONE SHORT TEXT (2026-12-05): the same across loads while the settings are (`version` counts
+  // changes within a load) -- for what is kept from one load to the next and must be let go when they change (the Home sheet)
+  function digestOf(text) {
+    var h = 5381;
+    for (var i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+    return h.toString(36) + '.' + text.length.toString(36);
+  }
   function apply(payload) {
-    var next = merge(payload);
-    var changed = JSON.stringify(next) !== JSON.stringify(cur);
+    var next = merge(payload), nj = JSON.stringify(next);
+    var changed = nj !== JSON.stringify(cur);
+    state.digest = digestOf(nj);
     cur = next;
     state.live = true;
     state.configured = !!(payload && payload.configured);
@@ -655,7 +708,7 @@
   function kit() {
     return {
       boardHere: boardHere, DEFAULTS: DEFAULTS, get: get, glass: glass, keysOf: keysOf, landscapeFile: landscapeFile,
-      landscapeList: landscapeList, rendering: rendering
+      landscapeList: landscapeList, photoAddr: photoAddr, rendering: rendering
     };
   }
   function runParts() {
@@ -698,7 +751,7 @@
       if (mm) motionPreview = mm[1] === 'on';
     } catch (e) { /* no location (a test harness) */ }
     if (typeof window !== 'undefined' && window.addEventListener) {
-      window.addEventListener('hk-saver', function (e) { if (e && e.detail && e.detail.on) landscapeSleep(); });
+      window.addEventListener('hk-saver', function (e) { if (e && e.detail && e.detail.on) landscapeSleep(); else saverWoke(); });
       window.addEventListener('hk-black', function (e) { if (e && e.detail && e.detail.on) landscapeSleep(); });
     }
     if (typeof document !== 'undefined' && document.addEventListener) {
@@ -753,6 +806,8 @@
       reportSeen: reportSeen,
       lovelacePanel: lovelacePanel,
       get version() { return state.version; },
+      // the settings' own digest (digestOf), once a server's answer is in: null before
+      get digest() { return state.digest || null; },
       get live() { return state.live; },
       // Whether the integration has a config entry (null until it answers).
       get configured() { return state.configured; },
@@ -814,6 +869,8 @@
       flatColors: flatColors, resolveFlatColors: resolveFlatColors, pageColor: pageColor, viewKeys: function () { return viewKeys().keys; },
       pageBackdrop: pageBackdrop,
       pagePhoto: pagePhoto,
+      // a stored photo address as a page shows it ("saver": the screensaver's; the host's own photo by its address)
+      photoAddr: photoAddr,
       photoLook: photoLook,
       pageLook: pageLook,
       pageLandscape: pageLandscape,

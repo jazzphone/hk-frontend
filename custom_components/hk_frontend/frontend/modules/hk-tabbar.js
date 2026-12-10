@@ -561,8 +561,10 @@
       '  will-change:transform;',
       '  transition:transform .46s ' + SPRING + '}',
       '.tab.here.slide-from::before{transition:none}',
-      // a page swipe's landing: the spring at DUR.spring (DESIGN.md, "A page swipe")
-      ':host([data-landing]) .tab.here::before{transition-duration:var(--hk-swipe-ms,.42s);transition-timing-function:var(--hk-swipe-ease,' + SPRING + ')}',
+      // a page swipe's landing: the spring at DUR.spring (DESIGN.md, "A page swipe"). On the pill, not the host: the
+      // host's every element (More's and the rooms' lists with it) was styled again as the landing set these and again
+      // as it took them off, 30 ms each on the Kitchen tablet (2026-12-04)
+      '.pill[data-landing] .tab.here::before{transition-duration:var(--hk-swipe-ms,.42s);transition-timing-function:var(--hk-swipe-ease,' + SPRING + ')}',
       '.cur + .tab.here::before{left:0}',
       '.tab.here:last-child::before{right:0}',
       '.root.tight .tab.here::before{display:none}',
@@ -1238,7 +1240,10 @@
       el.style.setProperty('--hy', (from.y - to.y) + 'px');
       el.style.setProperty('--sx', String(from.w / (to.w || 1)));
       el.style.setProperty('--sy', String(from.h / (to.h || 1)));
-      void el.offsetWidth;                      // that start, drawn
+      // that start, styled: a transition starts from the style worked out before the change, so the styles are worked
+      // out here and nothing more. `offsetWidth` laid the whole page out too, in the task the finger let go in -- 28-32
+      // ms of each swipe on the Kitchen tablet (2026-12-04)
+      void getComputedStyle(el, '::before').opacity;
       el.classList.remove('slide-from');
       ['--hx', '--hy', '--sx', '--sy'].forEach(function (v) { el.style.removeProperty(v); });
     }
@@ -1538,9 +1543,8 @@
     // (more particular than its `hui-view`, so its !important gives way)
     function barRoomCss(view) {
       var root = view.getRootNode && view.getRootNode();
-      if (!root || !root.querySelector || root.querySelector('style#hk-bar-room')) return;
-      var st = document.createElement('style');
-      st.id = 'hk-bar-room';
+      if (!root || !root.querySelector) return;
+      var st = root.querySelector('style#hk-bar-room');
       // 100dvh, the window as it shows now: on an iPad in Safari 100vh is the
       // window with its toolbars hidden, so a Home Grid that fits the window
       // (100dvh) still scrolled by the toolbars' height (2026-10-24); less
@@ -1549,12 +1553,19 @@
       // the grid ran under the band, upright, 2026-10-31)
       // (a Home Grid's: Home's band, published from any page -- hk-sidepane.js homeBand -- so Home waiting beside another
       // page is no taller than it lands, 2026-11-29)
-      var home = SH.tags.view === 'hk-home-grid-view', pb = home ? 'var(--hk-home-pane-b,var(--hk-pane-b,0px))' : 'var(--hk-pane-b,0px)',
-        pt = home ? 'var(--hk-home-pane-t,var(--hk-pane-t,0px))' : 'var(--hk-pane-t,0px)';
-      st.textContent = '#view[hk-bar-room]>' + SH.tags.view + '{min-height:calc(100vh - var(--hk-bar-room,0px) - ' + pb + ' - ' + pt + ' - var(--hk-edit-room,0px))!important;' +
+      // (any other view's: the band's height written here, in px, whenever it changes -- the Side Pane keeps it on no
+      // element, as one on <html> had the whole document's styles worked out again at every landing on Home, 2026-12-04)
+      var P = window.hkSidePane, room = P && P.published ? P.published() : { b: 0, t: 0 };
+      var home = SH.tags.view === 'hk-home-grid-view', pb = home ? 'var(--hk-home-pane-b,0px)' : (room.b || 0) + 'px',
+        pt = home ? 'var(--hk-home-pane-t,0px)' : (room.t || 0) + 'px';
+      var text = '#view[hk-bar-room]>' + SH.tags.view + '{min-height:calc(100vh - var(--hk-bar-room,0px) - ' + pb + ' - ' + pt + ' - var(--hk-edit-room,0px))!important;' +
         'min-height:calc(100dvh - var(--hk-bar-room,0px) - ' + pb + ' - ' + pt + ' - var(--hk-edit-room,0px))!important}' +
         // (and Home Assistant's own #view, min-height:100vh, the same way)
         '#view[hk-bar-room]{min-height:100vh;min-height:100dvh}';
+      if (st) { if (st.textContent !== text) st.textContent = text; return; }
+      st = document.createElement('style');
+      st.id = 'hk-bar-room';
+      st.textContent = text;
       // (a view in the document itself -- a host with no shadow roots: the head)
       (root.appendChild && root !== document ? root : document.head).appendChild(st);
     }
@@ -1807,7 +1818,10 @@
       if (navFrame) return;
       navFrame = requestAnimationFrame(function () { navFrame = 0; sync(); });
     }
-    window.addEventListener('hk-view-ready', function () { sync(); });
+    // (the page says it is in from its connectedCallback, while it is being built: worked out then, the highlight's
+    // reads laid the half-made page out -- 107 ms of a tap that opened Climate on the Kitchen tablet, 2026-12-05 --
+    // and the page was laid out again once its cards were in. At the next frame, with everything in.)
+    window.addEventListener('hk-view-ready', syncSoon);
     window.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && S.sheet) { e.stopPropagation(); closeSheet(); }
     });
@@ -1819,6 +1833,8 @@
     // (once a frame: the bar says so from inside its own publish, between its writes -- 2026-11-13)
     window.addEventListener('hk-dock', syncSoon);
     window.addEventListener('hk-pane', syncSoon);
+    // (a band's height into the view's rule as the Side Pane publishes it: a view other than a Home Grid reads it there)
+    window.addEventListener('hk-pane', function () { if (S.view && (S.viewSide === 'bottom' || S.viewSide === 'top')) barRoomCss(S.view); });
     window.addEventListener('hk-module-ready', function () { S.built = ''; sync(); });
     window.addEventListener('hk-glass-frost', function () { sync(); });
     // the host's Home Assistant rows changed (hkShell.haNav: it learned where the page is)
@@ -1910,10 +1926,11 @@
         el.classList.remove('slide-from');
         ['--hx', '--hy', '--sx', '--sy'].forEach(function (v) { el.style.removeProperty(v); });
       });
-      if (motion) { S.host.style.setProperty('--hk-swipe-ms', motion.ms + 'ms'); S.host.style.setProperty('--hk-swipe-ease', motion.ease); }
-      S.host.setAttribute('data-landing', '');
+      var pill = S.pill;
+      if (motion) { pill.style.setProperty('--hk-swipe-ms', motion.ms + 'ms'); pill.style.setProperty('--hk-swipe-ease', motion.ease); }
+      pill.setAttribute('data-landing', '');
       clearTimeout(landT);
-      landT = setTimeout(function () { if (S.host) { S.host.removeAttribute('data-landing'); S.host.style.removeProperty('--hk-swipe-ms'); S.host.style.removeProperty('--hk-swipe-ease'); } }, motion ?
+      landT = setTimeout(function () { pill.removeAttribute('data-landing'); pill.style.removeProperty('--hk-swipe-ms'); pill.style.removeProperty('--hk-swipe-ease'); }, motion ?
         motion.ms + 250 : 600);
       markHere(true);
     }

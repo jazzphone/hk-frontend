@@ -56,6 +56,29 @@ ok('...Always shows whatever it has; a kind it doesn\'t know is left out', eq(X.
 ok('...a pane whose sections are all quiet steps aside', X.shown([{ kind: 'now_playing', when: 'active' }], function () { return false; }).length === 0);
 ok('...never more than eight', X.shown(eight.concat(eight), function () { return true; }).length === 8);
 
+// ------------------------------------------------------------ its tick, when it has something new (2026-12-05)
+// (the Kitchen tablet at rest: the pane synced each second, 1.2 s of every two minutes, for a drawing that changes when a
+// state it reads changes or its half minute turns. Mantel's host takes down what it reads; the tick asks it.)
+(function () {
+  var rev = 3, revOf = {}, shellWas = window.hkShell;
+  ok('before it has synced with a shell that says what it read, every tick syncs, as before', X.due() === true);
+  // (the shell as Mantel has it: what it read as it synced -- one state here -- and whether any of it changed since)
+  window.hkShell = Object.assign(Object.create(shellWas || null), { watched: function (fn) {
+    var at = rev, out = fn();
+    return { out: out, still: function () { return !((revOf['sensor.porch'] || 0) > at); } };
+  } });
+  X.sync();
+  var half = Math.floor(Date.now() / 30000) === Math.floor((Date.now() + 50) / 30000);
+  ok('with it: synced a moment ago, nothing it read has changed -- the tick waits', !half || X.due() === false);
+  revOf['sensor.battery_power'] = ++rev;
+  ok('...a state it never read moved: still waits', !half || X.due() === false);
+  revOf['sensor.porch'] = ++rev;
+  ok('...one it read moved: it syncs', X.due() === true);
+  window.hkShell = shellWas;
+  X.sync();
+  ok('...and synced where the host says nothing of it (Home Assistant): every time', X.due() === true);
+})();
+
 // the house, for has() and the sections
 var NOW = Date.now();
 var states = {
@@ -93,12 +116,33 @@ states['media_player.kitchen'].state = 'paused';
 ok('...paused, within Hide After a Pause', X.has(client, { kind: 'now_playing' }) === true);
 states['media_player.kitchen'].state = 'off';
 ok('...stopped, still the grace', X.has(client, { kind: 'now_playing' }) === true);
+// A GROUP IN THE GRACE (2026-12-01): with no answer from the music for a moment, the one last seen is its whole group, so the
+// volume let go then sets every room (it set the leader's alone: media_card_check under load, [0.3, 0.83])
+(function () {
+  var was = window.hkMusic, st = states['media_player.kitchen'].state;
+  states['media_player.kitchen'].state = 'playing';
+  window.hkMusic = { contexts: function () { return [{ key: 'media_player.kitchen', playing: true, members: ['media_player.kitchen', 'media_player.office'] }]; },
+                     resolve: function () { return null; } };
+  X.has(client, { kind: 'now_playing' });
+  window.hkMusic = { contexts: function () { return []; }, resolve: function () { return null; } };
+  var m = X.musicOf(client);
+  ok('...a group with no answer for a moment: still its whole group', !!m && m.members.join() === 'media_player.kitchen,media_player.office', m && m.members);
+  window.hkMusic = was; states['media_player.kitchen'].state = st;
+})();
 var npg = window.hkCards.menu.npGrace;
 window.hkCards.menu.npGrace = function () { return 0; };
 ok('...the grace over, nothing', X.has(client, { kind: 'now_playing' }) === false);
 window.hkCards.menu.npGrace = npg;
 states['media_player.kitchen'].state = 'playing';
 ok('has: a timer running', X.has(client, { kind: 'timers' }) === true);
+// ONE WALK A SNAPSHOT (2026-12-01, the performance pass): what a walk of a snapshot found is kept with it, and a new
+// snapshot -- states are a new object whenever they change -- is walked again
+var away = { 'person.alex': { state: 'not_home', attributes: {} } };
+ok('who\'s home, from a snapshot: nobody', X.has({ states: away }, { kind: 'people' }) === false);
+ok('...the next snapshot, with someone new at home: found', X.has({ states: Object.assign({}, away, { 'person.sam': { state: 'home', attributes: {} } }) }, { kind: 'people' }) === true);
+ok('...the first still says what it said', X.has({ states: away }, { kind: 'people' }) === false);
+ok('a paused quick timer, picked out of the house before it is sorted: still a timer',
+   X.has({ states: { 'timer.quick_pasta': { state: 'paused', attributes: { friendly_name: 'Pasta', remaining: '0:04:00' } }, 'zz.other': { state: 'x' } } }, { kind: 'timers' }) === true);
 ok('has: the alarm armed', X.has(client, { kind: 'security' }) === true);
 states['alarm_control_panel.house'].state = 'disarmed';
 ok('...disarmed and every door shut: nothing', X.has(client, { kind: 'security' }) === false);
@@ -156,12 +200,15 @@ ok('...the same again says nothing', heard === 1);
 X.publish('left', 400, 0);
 ok('...a left pane', de.style.getPropertyValue('--hk-pane-l') === '400px' && !de.style.getPropertyValue('--hk-pane-r') && de.getAttribute('hk-pane') === 'left');
 X.publish(null, 0, 276);
-ok('...a band: its height for the page\'s foot', de.style.getPropertyValue('--hk-pane-b') === '276px' && de.getAttribute('hk-pane') === 'band');
+var SPp = window.hkSidePane.published;
+ok('...a band: its height for the page\'s foot, published -- and no custom property on <html> (every element would be styled again: 2026-12-04)',
+   SPp().b === 276 && SPp().t === 0 && !de.style.getPropertyValue('--hk-pane-b') && !de.style.getPropertyValue('--hk-pane-l') &&
+   !de.style.getPropertyValue('--hk-pane-r') && de.getAttribute('hk-pane') === 'band' && heard === 3);
 X.publish(null, 0, 276, true);
-ok('...a band at the top: its height for the page\'s top, not its foot', de.style.getPropertyValue('--hk-pane-t') === '276px' && !de.style.getPropertyValue('--hk-pane-b') &&
-   de.getAttribute('hk-pane') === 'band' && de.hasAttribute('hk-pane-top'));
+ok('...a band at the top: its height for the page\'s top, not its foot', SPp().t === 276 && SPp().b === 0 && !de.style.getPropertyValue('--hk-pane-t') &&
+   de.getAttribute('hk-pane') === 'band' && de.hasAttribute('hk-pane-top') && heard === 4);
 X.publish(null, 0, 0);
-ok('...gone: nothing left on <html>', !de.style.getPropertyValue('--hk-pane-b') && !de.style.getPropertyValue('--hk-pane-t') && !de.hasAttribute('hk-pane') &&
+ok('...gone: nothing left on <html>', SPp().b === 0 && SPp().t === 0 && !de.hasAttribute('hk-pane') &&
    !de.hasAttribute('hk-pane-top') && heard === 5);
 var flags = 0; window.addEventListener('hk-popup-flags', function () { flags++; });
 X.musicFlag(true);
@@ -409,7 +456,11 @@ var camNone = X.SEC.camera('less', {}, client, ctx);
 ok('Camera: before a still has loaded, the glyph and no <img> (never the broken "?")', camNone.indexOf('class="cg"') > 0 && camNone.indexOf('<img') < 0);
 ctx.stills['camera.front_door'] = '/api/camera_proxy/camera.front_door?token=t&_hk=1&width=480&height=270';
 var camGot = X.SEC.camera('less', {}, client, ctx);
-ok('Camera: once loaded, its still over the glyph', /<img[^>]*camera_proxy[^>]*_hk=1/.test(camGot) && camGot.indexOf('hk_n') < 0 && camGot.indexOf('class="cg"') > 0);
+ok('Camera: once loaded, a place for its still over the glyph', /<img[^>]*data-still/.test(camGot) && camGot.indexOf('class="cg"') > 0);
+// (...whose address is put on after the drawing, _stillsIn: the still is refreshed in place every ten seconds, and with its
+// address in the markup every look after a refresh was a new drawing -- the whole fit again, ~95 ms on the Kitchen tablet)
+ok('Camera: the still\'s address is not in the drawing, so a refreshed still draws the same', camGot.indexOf('camera_proxy') < 0 &&
+   (ctx.stills['camera.front_door'] = '/api/camera_proxy/camera.front_door?token=t&_hk=2&width=480&height=270', X.SEC.camera('less', {}, client, ctx) === camGot));
 ok('Camera: its Name is Hide unless chosen', camGot.indexOf('data-name="hide"') > 0 && X.SEC.camera('less', { name: 'show' }, client, ctx).indexOf('data-name="show"') > 0 &&
    X.SEC.camera('less', { name: 'auto' }, client, ctx).indexOf('data-name="auto"') > 0);
 delete ctx.stills['camera.front_door'];
@@ -508,6 +559,43 @@ Promise.resolve().then(function () { return Promise.resolve(); }).then(function 
   }).then(function () {}).then(function () {
     ok('...events come: no timer left (nothing runs at rest)', X.CAL.evs !== null && !X.CAL.retry, [X.CAL.evs, X.CAL.retry]);
     window.hkCalendar = K0; X.CAL.evs = saved[0]; X.CAL.at = saved[1]; X.CAL.busy = false; X.CAL.failAt = 0;
+  });
+}).then(function () {
+  // UP NEXT KEPT WHEN NOTHING CHANGED (2026-12-01): the pane's tick that keeps its drawing (every 15 s, each half minute)
+  // still threw the box away and drew its rows again -- a layout at rest, and a finger's fling on the list stopped dead
+  // (music_pane_check under load: the wheel's scroll lost, the box gone as it was read)
+  var Pane = customElements.get('hk-side-pane'), sec = new El('div'), made = 0, gcs = globalThis.getComputedStyle, st = states['media_player.kitchen'].state;
+  var tog = El.prototype.toggleAttribute;
+  El.prototype.toggleAttribute = tog || function () {};
+  states['media_player.kitchen'].state = 'playing';
+  globalThis.getComputedStyle = gcs || function () { return { rowGap: '12px' }; };
+  sec.offsetHeight = 200;
+  var secs = { clientHeight: 900, clientWidth: 400, children: [sec],
+               querySelector: function (s) { return s === '.npqueue' ? sec.children.filter(function (n) { return n.className === 'npqueue'; })[0] || null : /now_playing/.test(s) ? sec : null; } };
+  var songs = [1, 2, 3, 4, 5, 6].map(function (i) { return { id: String(i), title: 'Song ' + i, artist: 'The Harbor Quartet' }; });
+  var qc = { states: states, callWS: function () { return Promise.resolve({ ok: true, items: songs }); } };
+  var pane = { _secs: secs, isConnected: true, hasAttribute: function () { return true; }, getAttribute: function () { return 'right'; },
+               _queue: Pane.prototype._queue };
+  var create = document.createElement;
+  document.createElement = function (t) { var e = create(t); if (t === 'div') made++; return e; };
+  pane._queue(qc);
+  return Promise.resolve().then(function () {}).then(function () {
+    var box = secs.querySelector('.npqueue'), first = made;
+    ok('Up Next: drawn once its songs come', !!box && first === 1, [!!box, first]);
+    pane._queue(qc);
+    ok('...the pane\'s tick with nothing changed keeps the box as it is', secs.querySelector('.npqueue') === box && made === first, made);
+    secs.clientHeight = 700;
+    pane._queue(qc);
+    ok('...a pane of another size draws it again', secs.querySelector('.npqueue') !== box && made === first + 1, made);
+    // (the list scrolled, then the pane drawn again -- its sections' markup new, the box gone with it: where it was stays)
+    var qs = secs.querySelector('.npqueue').querySelector('.qs');
+    qs.scrollTop = 240; (qs._listeners.scroll || []).forEach(function (f) { f(); });
+    ok('...a scroll of the list marks it moving', Date.now() - pane._qAt < 1000 && pane._qTop === 240, [pane._qAt, pane._qTop]);
+    sec.removeChild(secs.querySelector('.npqueue'));
+    pane._queue(qc);
+    ok('...drawn again with the pane, the list where it was scrolled to', secs.querySelector('.npqueue').querySelector('.qs').scrollTop === 240,
+       secs.querySelector('.npqueue').querySelector('.qs').scrollTop);
+    document.createElement = create; globalThis.getComputedStyle = gcs; El.prototype.toggleAttribute = tog; states['media_player.kitchen'].state = st;
   });
 }).then(function () {
   print(fail ? '  ' + fail + ' SIDE PANE TESTS FAILED' : '  ALL ' + pass + ' SIDE PANE TESTS PASS');
